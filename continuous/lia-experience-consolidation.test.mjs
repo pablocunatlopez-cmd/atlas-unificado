@@ -21,3 +21,4 @@ test('invalid priorities and IDs fail closed',()=>{
  assert.throws(()=>consolidateLiaExperiences([item('X',{priority:2})]));
  assert.throws(()=>consolidateLiaExperiences([item('X',{characterId:'../../secret'})]));
 });
+

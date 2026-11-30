@@ -32,3 +32,4 @@ export function consolidateLiaExperiences(experiences,{maxMemories=100,allowUnve
   trainedWeights:false,networkAccess:false,rawInputsDeleted:false,
   evidenceIndependentlyChecked:false,requiresReview:true});
 }
+

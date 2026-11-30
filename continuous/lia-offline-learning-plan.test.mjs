@@ -30,3 +30,4 @@ test('same concept from two characters cannot leak across partitions',()=>{
  assert.equal(shared.length,2);
  assert.ok(shared.every(h=>p.trainingHashes.includes(h))||shared.every(h=>p.holdoutHashes.includes(h)));
 });
+
