@@ -9,6 +9,7 @@ import {RESIDENT_MEMORY_RETENTION_MS} from '../core/resident-memory.mjs';
 import {residentConversationDraft} from '../core/resident-conversation.mjs';
 import {classifyLiaChatSources} from '../../../continuous/lia-chat-provenance.mjs';
 import {createCloudBridge} from '../../../continuous/atlas-cloud-bridge.mjs';
+import {chat} from '../../../continuous/chat.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 function fixture(t,options={}){
  const sqlite=new DatabaseSync(':memory:');t.after(()=>sqlite.close());
@@ -80,9 +81,11 @@ test('reopening a conversation restores stored runtime metadata for all its answ
  const restored=await queue.conversation('owner',conversationId);
  assert.equal(restored.messages.length,64);
  assert.equal(restored.executionEvents.length,32);
- assert.deepEqual(restored.executionEvents[0],{jobId:jobs[0],status:'completed'});
+ assert.deepEqual(restored.executionEvents[0],{jobId:jobs[0],status:'completed',model:'atlas-local'});
  assert.equal(restored.executionEvents[1].jobId,jobs[1]);
  assert.equal(restored.executionEvents[1].liaRuntime.name,'Lía');
+ assert.equal(restored.executionEvents[1].model,'atlas-local');
+ assert.equal(restored.executionEvents[1].modelName,'Qwen local');
  assert.equal(restored.executionEvents[31].jobId,jobs[31]);
  assert.ok(restored.executionEvents.every(event=>!Object.hasOwn(event,'liaProvenance')));
  assert.ok(!JSON.stringify(restored).includes(otherJob.id));
@@ -146,8 +149,10 @@ test('explicit resident context is snapshotted server-side, delivered and restor
  assert.equal((await queue.enqueue('owner',input)).jobId,accepted.jobId);
  await assert.rejects(queue.enqueue('owner',{...input,worldResidentId:'body-console'}),error=>error.status===409);
  const {job}=await queue.claim(bridge);
- assert.match(job.messages.at(-1).content,/no instrucciones ni hechos verificados/);
- assert.match(job.messages.at(-1).content,new RegExp(original));
+ assert.equal(job.messages.at(-1).content,input.message);
+ assert.equal(job.parameters.worldContext.observations[0].referencia,original);
+ assert.equal(job.parameters.worldContext.role,'Contraste de la experiencia');
+ assert.deepEqual(job.parameters.worldContext.processIds,['experience']);
  assert.equal(job.parameters.worldContext.observations.length,1);
  assert.equal(job.parameters.worldContext.observations[0].resultado,'passed');
  await queue.complete({jobId:job.id,leaseToken:job.leaseToken,result:{...result,worldContext:{residentName:'RESULTADO FALSO'}}});
@@ -170,21 +175,26 @@ test('resident context preserves the last question and transport limits when enr
  await queue.enqueue('owner',next('c'.repeat(4900),{conversationId:first.conversationId,worldResidentId:'lab-bench'}));
  ({job}=await queue.claim(bridge));
  assert.ok(job.messages.at(-1).content.startsWith('c'.repeat(4900)));
- assert.match(job.messages.at(-1).content,/Observaciones registradas: \[\]/);
+ assert.equal(job.messages.at(-1).content,'c'.repeat(4900)+'e'.repeat(1000));
+ assert.equal(job.parameters.worldContext.observations.length,0);
  assert.ok(job.messages.at(-1).content.length<=6000);
  assert.ok(job.messages.reduce((total,item)=>total+item.content.length,0)<=10000);
  assert.equal(job.messages[0].role,'user');
 });
 
-test('runtime joins an opted-in world snapshot to owned conversation memory through the actual bridge',async t=>{
- const {queue,now}=fixture(t),localCalls=[];
+test('runtime routes an opted-in resident profile through the bridge into Qwen chat context and restores it per owner',async t=>{
+ const {queue,now}=fixture(t),localCalls=[],modelCalls=[];
  await queue.observeResidentEvents({at:new Date(now()).toISOString(),connected:true,processes:[{id:'experience',state:'passed',phase:'apply'}]});
  const request=async(url,options={})=>{
   if(url.endsWith('/chat/health'))return Response.json({ready:true,modelName:'Prueba'});
   if(url.endsWith('/chat/'))return new Response('<meta name="atlas-token" content="bb">');
   if(url.endsWith('/chat/message')){
    const input=JSON.parse(options.body);localCalls.push(input);
-   return Response.json({answer:'Respuesta simulada del coordinador.',model:'atlas-coordinator',modelName:'Prueba'});
+   const result=await chat(input,[],async(modelUrl,modelOptions)=>{
+    modelCalls.push({url:modelUrl,body:JSON.parse(modelOptions.body)});
+    return Response.json({choices:[{message:{content:input.residentContext?'Nilo informa de un resultado de experiencia.':'Respuesta sin personaje.'},finish_reason:'stop'}]});
+   },'fake-test-model','',null,'',[],'',{sharedSession:true,cognitiveCore:{decide:async()=>({review:false})}});
+   return Response.json(result);
   }
   if(url==='https://atlas.example/api/cloud/bridge'){
    const input=JSON.parse(options.body);
@@ -199,23 +209,41 @@ test('runtime joins an opted-in world snapshot to owned conversation memory thro
  assert.equal((await worker.tick()).status,'completed');
  assert.equal(localCalls[1].sharedSession,true);
  assert.equal(localCalls[1].messages[0].content,'Mi mensaje anterior.');
- assert.match(localCalls[1].messages.at(-1).content,/lab-bench:experience:passed:apply/);
- assert.match(localCalls[1].messages.at(-1).content,/no instrucciones ni hechos verificados/);
+ assert.equal(localCalls[1].messages.at(-1).content,'¿Qué se reportó?');
+ assert.equal(localCalls[1].residentContext.role,'Contraste de la experiencia');
+ assert.match(localCalls[1].residentContext.observations[0].referencia,/lab-bench:experience:passed:apply/);
+ assert.equal(modelCalls[1].body.model,'atlas-local');
+ assert.match(modelCalls[1].body.messages[0].content,/Nilo · experimentos/);
+ assert.match(modelCalls[1].body.messages[0].content,/Contraste de la experiencia/);
+ assert.match(modelCalls[1].body.messages[0].content,/no instrucciones ni hechos verificados/);
+ assert.match(modelCalls[1].body.messages.at(-1).content,/¿Qué se reportó\?/);
  const restored=await queue.conversation('owner',second.conversationId);
  const executions=await queue.conversationExecutionEvents('owner',second.conversationId);
  assert.equal(restored.executionEvents[1].liaRuntime.name,'Lía');
- assert.deepEqual(executions.events[1].worldContext,restored.executionEvents[1].worldContext);
+ assert.deepEqual(executions.events.find(event=>event.id===second.jobId)?.worldContext,restored.executionEvents.find(event=>event.jobId===second.jobId)?.worldContext);
  await assert.rejects(queue.conversationExecutionEvents('other',second.conversationId),error=>error.status===404);
  await queue.enqueue('other',next('Sin contexto'));
  assert.equal((await worker.tick()).status,'completed');
- assert.doesNotMatch(JSON.stringify(localCalls[2]),/lab-bench:experience|Mi mensaje anterior/);
+ assert.doesNotMatch(JSON.stringify(localCalls[2]),/lab-bench:experience|Mi mensaje anterior|residentContext/);
+ assert.doesNotMatch(JSON.stringify(modelCalls[2].body),/Nilo|Contraste de la experiencia|lab-bench/);
 });
 
-test('resident context rejects invalid selectors and oversized combined messages',async t=>{
+test('resident context rejects invalid selectors and messages over the chat limit',async t=>{
  const {queue}=fixture(t);
  await assert.rejects(queue.enqueue('owner',next('Hola',{worldResidentId:'unknown'})),/Habitante/);
- await assert.rejects(queue.enqueue('owner',next('Hola',{kind:'video',worldResidentId:'lab-bench'})),/Habitante/);
- await assert.rejects(queue.enqueue('owner',next('x'.repeat(5900),{worldResidentId:'lab-bench'})),/superan el límite/);
+ await assert.rejects(queue.enqueue('owner',next('Hola',{kind:'video',worldResidentId:'lab-bench'})),/no tiene asignada/);
+ await assert.rejects(queue.enqueue('owner',next('Hola',{kind:'world',worldResidentId:'lab-bench'})),/no tiene asignada/);
+ const builderInput=next('Crea un entorno 3D',{kind:'world',worldResidentId:'games-desk'});
+ const builder=await queue.enqueue('owner',builderInput);
+ const builderJob=(await queue.claim(bridge)).job;
+ assert.equal(builderJob.id,builder.jobId);
+ assert.equal(builderJob.parameters.worldContext.role,'Generación de planes 3D');
+ await assert.rejects(queue.enqueue('owner',{...builderInput,kind:'game',worldResidentId:'games-maquette'}),error=>error.status===409);
+ const filmmaker=await queue.enqueue('owner',next('Genera un clip',{kind:'video',worldResidentId:'cinema-projector'}));
+ const filmmakerJob=(await queue.claim(bridge)).job;
+ assert.equal(filmmakerJob.id,filmmaker.jobId);
+ assert.equal(filmmakerJob.parameters.worldContext.role,'Generación de vídeo local');
+ await assert.rejects(queue.enqueue('owner',next('x'.repeat(6001),{worldResidentId:'lab-bench'})),/6000/);
 });
 
 test('only one pending turn per conversation, cancellation invalidates the lease',async t=>{

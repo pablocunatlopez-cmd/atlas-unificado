@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createCloudBridge,publicBridgeCapabilities} from './atlas-cloud-bridge.mjs';
 import {classifyLiaChatSources} from './lia-chat-provenance.mjs';
+import {residentObservationContext} from '../cloud/lib/core/resident-conversation.mjs';
 const token='a'.repeat(64),siteUrl='https://atlas.example/';
 
 test('self-review enqueues a real coordinator action and publishes only measured public counters',async()=>{
@@ -96,7 +97,7 @@ test('world jobs repair and review actual bounded plans in shared JSON mode',asy
   if(url.endsWith('/chat/'))return new Response('<meta name="atlas-token" content="aa">');
   if(url.endsWith('/chat/message'))return Response.json({answer:JSON.stringify(outputs.shift()),model:'atlas-local',sources:[{private:'do-not-upload'}]});
   const input=JSON.parse(options.body);actions.push(input);
-  return Response.json(input.action==='claim'?{job:{id:'job-world',kind:'world',question:'Crea una galería 3D',leaseToken:'lease',messages:[{role:'user',content:'Otra conversación anterior'},{role:'user',content:'Crea una galería 3D'}]}}:{ok:true});
+  return Response.json(input.action==='claim'?{job:{id:'job-world',kind:'world',question:'Crea una galería 3D',parameters:{worldContext:residentObservationContext('games-desk',[])},leaseToken:'lease',messages:[{role:'user',content:'Otra conversación anterior'},{role:'user',content:'Crea una galería 3D'}]}}:{ok:true});
  };
  assert.equal((await createCloudBridge({siteUrl,token,request}).tick()).status,'completed');
  const completed=actions.find(input=>input.action==='complete');
@@ -106,7 +107,7 @@ test('world jobs repair and review actual bounded plans in shared JSON mode',asy
  const prompts=calls.filter(call=>call.url.endsWith('/chat/message'));
  assert.equal(prompts.length,4);
  for(const prompt of prompts){
-  const body=JSON.parse(prompt.options.body);assert.equal(body.sharedSession,true);assert.equal(body.json,true);assert.equal(body.creativeMode,'world');assert.equal(body.tools,false);assert.equal(body.external,false);assert.equal(body.internet,false);assert.equal(body.messages.length,1);assert.equal(prompt.options.headers.Authorization,undefined);assert.equal(prompt.options.headers['X-Atlas-Token'],'aa');
+  const body=JSON.parse(prompt.options.body);assert.equal(body.sharedSession,true);assert.equal(body.json,true);assert.equal(body.creativeMode,'world');assert.equal(body.residentContext.role,'Generación de planes 3D');assert.equal(body.tools,false);assert.equal(body.external,false);assert.equal(body.internet,false);assert.equal(body.messages.length,1);assert.equal(prompt.options.headers.Authorization,undefined);assert.equal(prompt.options.headers['X-Atlas-Token'],'aa');
   assert.doesNotMatch(JSON.stringify(body),/Otra conversación anterior/);
  }
  assert.match(JSON.parse(prompts[1].options.body).messages[0].content,/validador externo/);

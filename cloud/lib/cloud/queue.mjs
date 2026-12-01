@@ -1,17 +1,18 @@
 import {buildLiaHypothesisLedger} from '../../../continuous/lia-hypothesis-ledger.mjs';
 import {sanitizeSharedLiaProvenance} from '../../../continuous/lia-chat-provenance.mjs';
-import {attachLiaRuntime,prepareLiaRuntimeMessages} from '../core/lia-runtime.mjs';
+import {attachLiaRuntime} from '../core/lia-runtime.mjs';
 /** D1-backed, user-isolated handoff to the owner's local inference worker. */
 import {validateCreativePlan} from '../creative/plan.mjs';
 import {sanitizeProcessTelemetry} from '../core/process-telemetry.mjs';
 import {RESIDENT_MEMORY_LIMIT,RESIDENT_MEMORY_RETENTION_MS,buildResidentMemoryEvents,isResidentId} from '../core/resident-memory.mjs';
-import {residentObservationContext,formatResidentObservationContext} from '../core/resident-conversation.mjs';
+import {residentObservationContext} from '../core/resident-conversation.mjs';
 export class CloudQueueError extends Error {
  constructor(message,status=400){super(message);this.status=status;}
 }
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_MESSAGES=1000,LEASE_MS=300000;
 const active="('queued','running')";
+const RESIDENT_ACTION_PROCESS=Object.freeze({world:'creative',game:'creative',video:'video',lor:'lor',review:'review'});
 const fail=(message,status=400)=>{throw new CloudQueueError(message,status);};
 const validId=value=>typeof value==='string'&&UUID.test(value);
 const safeTitle=text=>text.replace(/\s+/g,' ').trim().slice(0,80);
@@ -75,18 +76,25 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
   if(input.conversationId!==undefined&&!validId(input.conversationId))fail('El identificador de la conversación no es válido.');
   const kind=input.kind??'chat';if(!['chat','world','game','video','lor','review'].includes(kind))fail('Herramienta no disponible.');
   const residentId=input.worldResidentId;
-  if(residentId!==undefined&&(kind!=='chat'||!isResidentId(residentId)))fail('Habitante no válido para esta conversación.');
-  let parameters=kind==='video'?{frames:input.parameters?.frames??17,steps:input.parameters?.steps??5,fps:8,width:480,height:272}:{};
+  if(residentId!==undefined&&!isResidentId(residentId))fail('Habitante no válido para esta conversación.');
+  const residentProfile=residentId===undefined?null:residentObservationContext(residentId,[]);
+  const requiredProcess=RESIDENT_ACTION_PROCESS[kind];
+  if(residentId!==undefined&&kind!=='chat'&&(!requiredProcess||!residentProfile.processIds.includes(requiredProcess)))fail('Este personaje no tiene asignada la función solicitada.');
+  const baseParameters=kind==='video'?{frames:input.parameters?.frames??17,steps:input.parameters?.steps??5,fps:8,width:480,height:272}:{};
+  let parameters=baseParameters;
   if(kind==='video'&&(![17,33,49,65,81].includes(parameters.frames)||!Number.isInteger(parameters.steps)||parameters.steps<5||parameters.steps>30))fail('La duración o los pasos de vídeo exceden los límites.');
   const message=input.message.trim(),id=await jobId(userId,input.requestId),at=now();
-  const sameParameters=row=>kind==='chat'?((JSON.parse(row.parameters||'{}').worldContext?.residentId??undefined)===residentId):row.parameters===JSON.stringify(parameters);
+  const sameParameters=row=>{
+   const saved=JSON.parse(row.parameters||'{}'),savedResidentId=saved.worldContext?.residentId??undefined;
+   delete saved.worldContext;
+   return savedResidentId===residentId&&JSON.stringify(saved)===JSON.stringify(baseParameters);
+  };
   const previous=await one('SELECT * FROM cloud_jobs WHERE id=? AND user_id=?',id,userId);
   if(previous){if(previous.question!==message||previous.kind!==kind||!sameParameters(previous)||(input.conversationId&&input.conversationId!==previous.conversation_id))fail('Ese identificador ya pertenece a otra solicitud.',409);return {jobId:id,conversationId:previous.conversation_id,status:previous.status};}
   if(residentId!==undefined){
    const memory=await residentMemories(residentId);
    const worldContext=residentObservationContext(residentId,memory.memories);
-   if(message.length+2+formatResidentObservationContext(worldContext).length>6000)fail('El mensaje y el contexto de la casa superan el límite.');
-   parameters={worldContext};
+   parameters={...baseParameters,worldContext};
   }
   const serializedParameters=JSON.stringify(parameters);
   const conversationId=input.conversationId||uuid();
@@ -137,7 +145,7 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
    ORDER BY m.rowid LIMIT ?`,id,userId,MAX_MESSAGES);
   const executionEvents=completed.map(job=>{
    const result=JSON.parse(job.result);
-   return {jobId:job.id,status:'completed',...(result.liaRuntime?{liaRuntime:result.liaRuntime}:{}),...(result.liaProvenance?{liaProvenance:result.liaProvenance}:{}),...(result.worldContext?{worldContext:result.worldContext}:{})};
+   return {jobId:job.id,status:'completed',...(typeof result.model==='string'?{model:result.model}:{}),...(typeof result.modelName==='string'?{modelName:result.modelName}:{}),...(result.liaRuntime?{liaRuntime:result.liaRuntime}:{}),...(result.liaProvenance?{liaProvenance:result.liaProvenance}:{}),...(result.worldContext?{worldContext:result.worldContext}:{})};
   });
   return {conversation:{id:row.id,title:row.title,updatedAt:new Date(row.updated_at).toISOString()},messages:messages.map(message=>({id:message.id,role:message.role,content:message.content,createdAt:new Date(message.created_at).toISOString()})),executionEvents,...(pending?{pendingJob:pending}:{} )};
  }
@@ -147,7 +155,7 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
   return {events:rows.reverse().map(row=>{
    let result=null;
    if(row.status==='completed'&&row.result){try{result=JSON.parse(row.result);}catch{}}
-   return {id:row.id,kind:row.kind||'chat',status:row.status,stage:row.stage||null,createdAt:new Date(row.created_at).toISOString(),updatedAt:new Date(row.updated_at).toISOString(),
+   return {id:row.id,kind:row.kind||'chat',status:row.status,stage:row.stage||null,createdAt:new Date(row.created_at).toISOString(),updatedAt:new Date(row.updated_at).toISOString(),...(typeof result?.model==='string'?{model:result.model}:{}),...(typeof result?.modelName==='string'?{modelName:result.modelName}:{}),
     checks:Object.freeze({answerStored:typeof result?.answer==='string'&&result.answer.length>0,modelReported:typeof result?.model==='string'?result.model:null}),audit:result?.liaExecutionAudit||null,hypotheses:result?.liaHypotheses||[],transitionJournal:result?.liaTransitionJournal||[],...(result?.worldContext?{worldContext:result.worldContext}:{}),
     evidence:'cloud_jobs',verifiedExecution:row.status==='completed',hypothesis:null,revision:null};
   })};
@@ -183,9 +191,8 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
   if(!row)return {job:null};
   const messages=await all('SELECT role,content FROM cloud_messages WHERE conversation_id=? ORDER BY rowid DESC LIMIT 15',row.conversation_id);
   let transport=contextWindow(messages);
-  const original=structuredClone(transport),parameters=JSON.parse(row.parameters||'{}');
+  const parameters=JSON.parse(row.parameters||'{}');
   if(typeof enrichMessages==='function'&&row.kind==='chat')try{const enriched=await enrichMessages(structuredClone(transport),{kind:row.kind,internet:row.internet===1});if(Array.isArray(enriched)&&enriched.length===transport.length&&enriched.every((item,i)=>item?.role===transport[i].role&&typeof item.content==='string'&&(i===transport.length-1?item.content.startsWith(transport[i].content):item.content===transport[i].content)&&item.content.length<=(item.role==='user'?6000:16000))&&enriched.reduce((n,item)=>n+item.content.length,0)<=10000)transport=enriched.map(({role,content})=>({role,content}));}catch{}
-  transport=prepareLiaRuntimeMessages(transport,original,parameters.worldContext);
   const reservation=await one('SELECT status,lease_token FROM cloud_jobs WHERE id=?',row.id);
   if(reservation?.status!=='running'||reservation.lease_token!==leaseToken)return {job:null};
   return {job:{id:row.id,conversationId:row.conversation_id,messages:transport,kind:row.kind,parameters,internet:row.internet===1,leaseToken}};
