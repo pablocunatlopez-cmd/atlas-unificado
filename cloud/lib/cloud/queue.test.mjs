@@ -58,6 +58,34 @@ test('actual migrations support isolated conversations, atomic claim and exactly
  const history=await queue.conversation('pablo',accepted.conversationId);assert.equal(history.messages.length,2);assert.equal(history.messages[1].content,result.answer);assert.equal(history.pendingJob,undefined);
  assert.equal((await queue.enqueue('pablo',input)).status,'completed');await assert.rejects(queue.enqueue('pablo',{...input,message:'Pregunta diferente'}),error=>error.status===409);assert.equal((await queue.conversations('otro')).conversations.length,0);
 });
+test('reopening a conversation restores stored runtime metadata for all its answers without crossing owners',async t=>{
+ const {queue,sqlite,advance}=fixture(t);
+ let conversationId;const jobs=[];
+ for(let i=0;i<32;i++){
+  if(i===20)advance(3600001);
+  const accepted=await queue.enqueue('owner',next('Pregunta '+i,conversationId?{conversationId}:{}));
+  conversationId=accepted.conversationId;
+  const {job}=await queue.claim(bridge);
+  await queue.complete({jobId:job.id,leaseToken:job.leaseToken,result:{...result,answer:'Respuesta '+i}});
+  jobs.push(job.id);
+ }
+ // Older results may not contain the runtime; restoring them must not invent it.
+ sqlite.prepare('UPDATE cloud_jobs SET result=? WHERE id=?').run(JSON.stringify({answer:'Respuesta 0',model:'atlas-local'}),jobs[0]);
+ const other=await queue.enqueue('other',next('Otra conversación'));
+ const {job:otherJob}=await queue.claim(bridge);
+ await queue.complete({jobId:otherJob.id,leaseToken:otherJob.leaseToken,result});
+ const restored=await queue.conversation('owner',conversationId);
+ assert.equal(restored.messages.length,64);
+ assert.equal(restored.executionEvents.length,32);
+ assert.deepEqual(restored.executionEvents[0],{jobId:jobs[0],status:'completed'});
+ assert.equal(restored.executionEvents[1].jobId,jobs[1]);
+ assert.equal(restored.executionEvents[1].liaRuntime.name,'Lía');
+ assert.equal(restored.executionEvents[31].jobId,jobs[31]);
+ assert.ok(restored.executionEvents.every(event=>!Object.hasOwn(event,'liaProvenance')));
+ assert.ok(!JSON.stringify(restored).includes(otherJob.id));
+ await assert.rejects(queue.conversation('other',conversationId),error=>error.status===404);
+ await assert.rejects(queue.conversation('owner',other.conversationId),error=>error.status===404);
+});
 test('autonomous resident observations are idempotent, attributed and closed to known stations',async t=>{
  const {queue,sqlite,advance,now}=fixture(t);
  sqlite.prepare('INSERT INTO resident_memories(id,resident_id,process_id,state,phase,event_key,text,at,created_at) VALUES(?,?,?,?,?,?,?,?,?)').run('old','lab-bench','experience','passed',null,'old','Vieja','2026-01-01T00:00:00.000Z',now()-RESIDENT_MEMORY_RETENTION_MS-1);
