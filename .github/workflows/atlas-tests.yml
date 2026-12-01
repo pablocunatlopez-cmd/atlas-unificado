@@ -29,3 +29,5 @@ jobs:
         run: node scripts/check-syntax.mjs
       - name: Run source tests
         run: npm test
+      - name: Run cloud conversation and runtime tests
+        run: node --test cloud/lib/cloud/queue.test.mjs cloud/lib/core/lia-runtime.test.mjs

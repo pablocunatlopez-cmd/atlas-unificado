@@ -3,7 +3,8 @@ export function createCloudQueue(db:D1Database,options?:{now?:()=>number;uuid?:(
  enqueue(userId:string,input:Record<string,unknown>):Promise<{jobId:string;conversationId:string;status:string}>;
  status():Promise<Record<string,unknown>>;
  conversations(userId:string):Promise<Record<string,unknown>>;
- conversation(userId:string,id:string):Promise<Record<string,unknown>>;
+ conversation(userId:string,id:string):Promise<{conversation:{id:string;title:string;updatedAt:string};messages:Array<{id:string;role:string;content:string;createdAt:string}>;executionEvents:Array<{jobId:string;status:'completed';liaRuntime?:unknown;liaProvenance?:unknown}>;pendingJob?:{id:string;status:string}}>;
+ conversationExecutionEvents(userId:string,id:string):Promise<{events:Array<Record<string,unknown>>}>;
  getJob(userId:string,id:string):Promise<Record<string,unknown>|null>;
  cancel(userId:string,id:string):Promise<Record<string,unknown>|null>;
  heartbeat(input:Record<string,unknown>):Promise<Record<string,unknown>>;
