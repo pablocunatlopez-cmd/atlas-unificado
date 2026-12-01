@@ -152,6 +152,25 @@ test('fresh telemetry becomes a current-world snapshot and an idempotent transit
  assert.equal(world.events.length,2);
 });
 
+test('out-of-order and concurrent observations cannot regress the transition log',async t=>{
+ const {queue,sqlite,advance,now}=fixture(t);
+ const report=(at,state)=>({at:new Date(at).toISOString(),processes:[{id:'experience',state,phase:'apply'}]});
+ const first=now();
+ await queue.observeResidentWorldEvents(report(first,'running'));
+ advance(1000);
+ const latest=report(now(),'passed');
+ await Promise.all([queue.observeResidentWorldEvents(latest),queue.observeResidentWorldEvents(latest)]);
+ await queue.observeResidentWorldEvents(report(first,'failed'));
+ await queue.observeResidentWorldEvents(report(now(),'failed'));
+ assert.deepEqual(
+  sqlite.prepare("SELECT previous_state,state FROM world_events WHERE resident_id='lab-bench' ORDER BY telemetry_at").all().map(row=>({...row})),
+  [{previous_state:null,state:'running'},{previous_state:'running',state:'passed'}]
+ );
+ const state=sqlite.prepare("SELECT state,telemetry_at FROM world_process_state WHERE process_id='experience'").get();
+ assert.equal(state.state,'passed');
+ assert.equal(state.telemetry_at,latest.at);
+});
+
 test('resident memories are explicit, categorized, user-isolated and retrievable by the model',async t=>{
  const {queue}=fixture(t);
  const accepted=await queue.enqueue('owner',next('La respuesta debe quedar privada.'));

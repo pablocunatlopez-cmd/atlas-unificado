@@ -352,18 +352,19 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
   await statement('DELETE FROM world_events WHERE observed_at<?',observedAt-RESIDENT_MEMORY_RETENTION_MS).run();
   for(const process of processes){
    const phase=typeof process.phase==='string'?process.phase:null;
-   const previous=await one('SELECT state,phase FROM world_process_state WHERE process_id=?',process.id);
-   const changed=!previous||previous.state!==process.state||(previous.phase||null)!==phase;
    const statements=[];
-   if(changed){
-    for(const event of events.filter(item=>item.processId===process.id)){
-     const eventKey=[event.residentId,event.processId,previous?.state||'initial',previous?.phase||'none',event.state,event.phase||'none',telemetryAt].join(':');
-     statements.push(statement(`INSERT OR IGNORE INTO world_events(id,process_id,resident_id,previous_state,previous_phase,state,phase,telemetry_at,observed_at,event_key)
-      VALUES(?,?,?,?,?,?,?,?,?,?)`,uuid(),event.processId,event.residentId,previous?.state||null,previous?.phase||null,event.state,event.phase,event.telemetryAt,observedAt,eventKey));
-    }
+   for(const event of events.filter(item=>item.processId===process.id)){
+    const eventKey=[event.residentId,event.processId,event.state,event.phase||'none',telemetryAt].join(':');
+    statements.push(statement(`INSERT OR IGNORE INTO world_events(id,process_id,resident_id,previous_state,previous_phase,state,phase,telemetry_at,observed_at,event_key)
+     SELECT ?,?,?,(SELECT state FROM world_process_state WHERE process_id=?),(SELECT phase FROM world_process_state WHERE process_id=?),?,?,?,?,?
+     WHERE NOT EXISTS (SELECT 1 FROM world_process_state WHERE process_id=? AND
+      (telemetry_at>=? OR (state=? AND phase IS ?)))`,
+     uuid(),event.processId,event.residentId,process.id,process.id,event.state,event.phase,event.telemetryAt,observedAt,eventKey,
+     process.id,telemetryAt,process.state,phase));
    }
    statements.push(statement(`INSERT INTO world_process_state(process_id,state,phase,telemetry_at,observed_at) VALUES(?,?,?,?,?)
-    ON CONFLICT(process_id) DO UPDATE SET state=excluded.state,phase=excluded.phase,telemetry_at=excluded.telemetry_at,observed_at=excluded.observed_at`,
+    ON CONFLICT(process_id) DO UPDATE SET state=excluded.state,phase=excluded.phase,telemetry_at=excluded.telemetry_at,observed_at=excluded.observed_at
+    WHERE world_process_state.telemetry_at IS NULL OR excluded.telemetry_at>world_process_state.telemetry_at`,
     process.id,process.state,phase,telemetryAt,observedAt));
    const result=await db.batch(statements);
    written+=result.slice(0,-1).reduce((total,item)=>total+(Number(item?.meta?.changes)||0),0);

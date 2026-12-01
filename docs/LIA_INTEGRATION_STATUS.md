@@ -32,7 +32,8 @@ la disponibilidad del puente ni una respuesta real del modelo local.
   instantánea fresca y los eventos del puesto elegido. Ausencia, desconexión
   o caducidad se representa como estado desconocido. El log solo conserva los
   cambios que el puente reporta; no puede recuperar transitorios que nunca
-  llegaron en una muestra.
+  llegaron en una muestra. Para un mismo proceso se descartan muestras con
+  fecha igual o anterior a la última procesada, incluso si difieren en estado.
 - Desde un puesto, el usuario puede abrir un borrador editable y optar por
   usar su perfil conversacional. El perfil se deriva del roster cerrado
   (`name`, `role`, `processIds` y fases); no se aceptan funciones enviadas por
@@ -119,7 +120,9 @@ verifica por sí solo la veracidad del resultado ni que Qwen lo haya entendido.
   registradas.
 - Las memorias privadas requieren sesión confiable del alojamiento. Su texto
   fuente permanece en el mensaje original y la categoría es una etiqueta del
-  usuario, no una prueba epistemológica.
+  usuario, no una prueba epistemológica. Al borrar una referencia de memoria
+  deja de incluirse en turnos posteriores, pero las instantáneas de trabajos
+  anteriores pueden conservar el contenido que ya recibieron.
 
 ## Comparación técnica de referencia
 

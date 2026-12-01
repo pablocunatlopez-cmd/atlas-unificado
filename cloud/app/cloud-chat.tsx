@@ -215,26 +215,26 @@ export default function CloudChat({signedIn,displayName,signInPath}:Props){
    }else{setDraft(previous=>previous||pendingText.current);setNotice('Parada solicitada. Tu mensaje está listo para editarlo.');}
    void refreshArchive();
   }
-  async function toggleMemory(message:Message){
-   if(!conversationId||!message.id||!message.worldContext||savingMemory)return;
-   const input={residentId:message.memory?.residentId||message.worldContext.residentId,messageId:message.id};
-   setSavingMemory(message.id);setError('');
-   try{
-    if(message.memory){
-     await readJson(`/api/cloud/conversations/${encodeURIComponent(conversationId)}/memories`,{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify(input),signal:AbortSignal.timeout(15000)});
-     setMessages(previous=>previous.map(item=>item.id===message.id?({...item,memory:undefined}):item));
-     setNotice('Memoria personal eliminada.');
-    }else{
-     const category=memoryCategories[message.id]||'HECHO';
-     await readJson(`/api/cloud/conversations/${encodeURIComponent(conversationId)}/memories`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...input,category}),signal:AbortSignal.timeout(15000)});
-     setMessages(previous=>previous.map(item=>item.id===message.id?({...item,memory:{residentId:input.residentId,category}}):item));
-     setNotice('Memoria personal guardada para '+message.worldContext.residentName+'.');
-    }
-   }catch(problem){setError(problem instanceof Error?problem.message:'No se pudo actualizar la memoria.');}
-   finally{setSavingMemory(null);}
-  }
   catch(problem){setError(problem instanceof Error?problem.message:'No se pudo solicitar la parada.');}
   finally{setCancelling(false);}
+ }
+ async function toggleMemory(message:Message){
+  if(!conversationId||!message.id||!message.worldContext||savingMemory)return;
+  const input={residentId:message.memory?.residentId||message.worldContext.residentId,messageId:message.id};
+  setSavingMemory(message.id);setError('');
+  try{
+   if(message.memory){
+    await readJson(`/api/cloud/conversations/${encodeURIComponent(conversationId)}/memories`,{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify(input),signal:AbortSignal.timeout(15000)});
+    setMessages(previous=>previous.map(item=>item.id===message.id?({...item,memory:undefined}):item));
+    setNotice('Memoria personal eliminada.');
+   }else{
+    const category=memoryCategories[message.id]||'HECHO';
+    await readJson(`/api/cloud/conversations/${encodeURIComponent(conversationId)}/memories`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...input,category}),signal:AbortSignal.timeout(15000)});
+    setMessages(previous=>previous.map(item=>item.id===message.id?({...item,memory:{residentId:input.residentId,category}}):item));
+    setNotice('Memoria personal guardada para '+message.worldContext.residentName+'.');
+   }
+  }catch(problem){setError(problem instanceof Error?problem.message:'No se pudo actualizar la memoria.');}
+  finally{setSavingMemory(null);}
  }
  function keyDown(event:KeyboardEvent<HTMLTextAreaElement>){if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();void submit();}}
  function usePrompt(text:string){setDraft(text);inputRef.current?.focus();}
@@ -282,7 +282,7 @@ export default function CloudChat({signedIn,displayName,signInPath}:Props){
      </div>
      {messages.some(message=>message.worldContext&&message.id)?<section aria-label="Memoria personal por habitante" style={{margin:'1rem 0',padding:12,border:'1px solid #8885',borderRadius:12}}>
       <h2 style={{fontSize:15}}>Memoria personal por habitante</h2>
-      <p style={{fontSize:12,opacity:.8}}>Solo se guardan referencias a mensajes que eliges. La categoría es tu clasificación, no una verificación de verdad; borrar la memoria no borra el mensaje original.</p>
+      <p style={{fontSize:12,opacity:.8}}>Solo se guardan referencias a mensajes que eliges. La categoría es tu clasificación, no una verificación de verdad. Al borrar la memoria no se borra el mensaje original y los turnos anteriores pueden conservar su contenido en sus instantáneas.</p>
       {messages.filter(message=>message.worldContext&&message.id).map(message=><div key={message.id} style={{padding:'8px 0',borderTop:'1px solid #8883'}}>
        <small>{message.role==='assistant'?'Lía':'Tú'} · {message.worldContext!.residentName}</small>
        <blockquote style={{margin:'4px 0 8px',fontSize:13}}>{message.content.slice(0,240)}{message.content.length>240?'…':''}</blockquote>
