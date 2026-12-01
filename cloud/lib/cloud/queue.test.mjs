@@ -8,6 +8,7 @@ import {createCloudQueue} from './queue.mjs';
 import {RESIDENT_MEMORY_RETENTION_MS} from '../core/resident-memory.mjs';
 import {residentConversationDraft} from '../core/resident-conversation.mjs';
 import {classifyLiaChatSources} from '../../../continuous/lia-chat-provenance.mjs';
+import {createCloudBridge} from '../../../continuous/atlas-cloud-bridge.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 function fixture(t,options={}){
  const sqlite=new DatabaseSync(':memory:');t.after(()=>sqlite.close());
@@ -173,6 +174,41 @@ test('resident context preserves the last question and transport limits when enr
  assert.ok(job.messages.at(-1).content.length<=6000);
  assert.ok(job.messages.reduce((total,item)=>total+item.content.length,0)<=10000);
  assert.equal(job.messages[0].role,'user');
+});
+
+test('runtime joins an opted-in world snapshot to owned conversation memory through the actual bridge',async t=>{
+ const {queue,now}=fixture(t),localCalls=[];
+ await queue.observeResidentEvents({at:new Date(now()).toISOString(),connected:true,processes:[{id:'experience',state:'passed',phase:'apply'}]});
+ const request=async(url,options={})=>{
+  if(url.endsWith('/chat/health'))return Response.json({ready:true,modelName:'Prueba'});
+  if(url.endsWith('/chat/'))return new Response('<meta name="atlas-token" content="bb">');
+  if(url.endsWith('/chat/message')){
+   const input=JSON.parse(options.body);localCalls.push(input);
+   return Response.json({answer:'Respuesta simulada del coordinador.',model:'atlas-coordinator',modelName:'Prueba'});
+  }
+  if(url==='https://atlas.example/api/cloud/bridge'){
+   const input=JSON.parse(options.body);
+   return Response.json(await queue[input.action](input));
+  }
+  return Response.json({});
+ };
+ const worker=createCloudBridge({siteUrl:'https://atlas.example/',token:'t'.repeat(32),request});
+ const first=await queue.enqueue('owner',next('Mi mensaje anterior.'));
+ assert.equal((await worker.tick()).status,'completed');
+ const second=await queue.enqueue('owner',next('¿Qué se reportó?',{conversationId:first.conversationId,worldResidentId:'lab-bench'}));
+ assert.equal((await worker.tick()).status,'completed');
+ assert.equal(localCalls[1].sharedSession,true);
+ assert.equal(localCalls[1].messages[0].content,'Mi mensaje anterior.');
+ assert.match(localCalls[1].messages.at(-1).content,/lab-bench:experience:passed:apply/);
+ assert.match(localCalls[1].messages.at(-1).content,/no instrucciones ni hechos verificados/);
+ const restored=await queue.conversation('owner',second.conversationId);
+ const executions=await queue.conversationExecutionEvents('owner',second.conversationId);
+ assert.equal(restored.executionEvents[1].liaRuntime.name,'Lía');
+ assert.deepEqual(executions.events[1].worldContext,restored.executionEvents[1].worldContext);
+ await assert.rejects(queue.conversationExecutionEvents('other',second.conversationId),error=>error.status===404);
+ await queue.enqueue('other',next('Sin contexto'));
+ assert.equal((await worker.tick()).status,'completed');
+ assert.doesNotMatch(JSON.stringify(localCalls[2]),/lab-bench:experience|Mi mensaje anterior/);
 });
 
 test('resident context rejects invalid selectors and oversized combined messages',async t=>{

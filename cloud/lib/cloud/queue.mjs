@@ -1,6 +1,6 @@
 import {buildLiaHypothesisLedger} from '../../../continuous/lia-hypothesis-ledger.mjs';
 import {sanitizeSharedLiaProvenance} from '../../../continuous/lia-chat-provenance.mjs';
-import {attachLiaRuntime} from '../core/lia-runtime.mjs';
+import {attachLiaRuntime,prepareLiaRuntimeMessages} from '../core/lia-runtime.mjs';
 /** D1-backed, user-isolated handoff to the owner's local inference worker. */
 import {validateCreativePlan} from '../creative/plan.mjs';
 import {sanitizeProcessTelemetry} from '../core/process-telemetry.mjs';
@@ -148,7 +148,7 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
    let result=null;
    if(row.status==='completed'&&row.result){try{result=JSON.parse(row.result);}catch{}}
    return {id:row.id,kind:row.kind||'chat',status:row.status,stage:row.stage||null,createdAt:new Date(row.created_at).toISOString(),updatedAt:new Date(row.updated_at).toISOString(),
-    checks:Object.freeze({answerStored:typeof result?.answer==='string'&&result.answer.length>0,modelReported:typeof result?.model==='string'?result.model:null}),audit:result?.liaExecutionAudit||null,hypotheses:result?.liaHypotheses||[],transitionJournal:result?.liaTransitionJournal||[],
+    checks:Object.freeze({answerStored:typeof result?.answer==='string'&&result.answer.length>0,modelReported:typeof result?.model==='string'?result.model:null}),audit:result?.liaExecutionAudit||null,hypotheses:result?.liaHypotheses||[],transitionJournal:result?.liaTransitionJournal||[],...(result?.worldContext?{worldContext:result.worldContext}:{}),
     evidence:'cloud_jobs',verifiedExecution:row.status==='completed',hypothesis:null,revision:null};
   })};
  }
@@ -185,13 +185,7 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
   let transport=contextWindow(messages);
   const original=structuredClone(transport),parameters=JSON.parse(row.parameters||'{}');
   if(typeof enrichMessages==='function'&&row.kind==='chat')try{const enriched=await enrichMessages(structuredClone(transport),{kind:row.kind,internet:row.internet===1});if(Array.isArray(enriched)&&enriched.length===transport.length&&enriched.every((item,i)=>item?.role===transport[i].role&&typeof item.content==='string'&&(i===transport.length-1?item.content.startsWith(transport[i].content):item.content===transport[i].content)&&item.content.length<=(item.role==='user'?6000:16000))&&enriched.reduce((n,item)=>n+item.content.length,0)<=10000)transport=enriched.map(({role,content})=>({role,content}));}catch{}
-  if(parameters.worldContext){
-   const suffix='\n\n'+formatResidentObservationContext(parameters.worldContext);
-   if(transport.at(-1).content.length+suffix.length>6000)transport=original;
-   transport[transport.length-1]={...transport.at(-1),content:transport.at(-1).content+suffix};
-   while(transport.length>1&&transport.reduce((n,item)=>n+item.content.length,0)>10000)transport.shift();
-   while(transport[0]?.role==='assistant')transport.shift();
-  }
+  transport=prepareLiaRuntimeMessages(transport,original,parameters.worldContext);
   const reservation=await one('SELECT status,lease_token FROM cloud_jobs WHERE id=?',row.id);
   if(reservation?.status!=='running'||reservation.lease_token!==leaseToken)return {job:null};
   return {job:{id:row.id,conversationId:row.conversation_id,messages:transport,kind:row.kind,parameters,internet:row.internet===1,leaseToken}};
@@ -200,7 +194,7 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
   if(typeof input?.jobId!=='string'||!validId(input.leaseToken))fail('Resultado sin reserva válida.');
   const result=input.result;
   if(!result||typeof result.answer!=='string'||!result.answer.trim()||result.answer.length>16000||!['atlas-local','atlas-coordinator'].includes(result.model))fail('El resultado local no es válido.');
-  const value=attachLiaRuntime({answer:result.answer,model:result.model,modelName:typeof result.modelName==='string'?result.modelName.slice(0,120):'Qwen local'});
+  let value={answer:result.answer,model:result.model,modelName:typeof result.modelName==='string'?result.modelName.slice(0,120):'Qwen local'};
   if(result.liaProvenance!==undefined){
    try{value.liaProvenance=sanitizeSharedLiaProvenance(result.liaProvenance);}
    catch{fail('La procedencia de la respuesta no es válida.');}
@@ -221,8 +215,7 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
   if(row.status==='completed')return {ok:true,status:'completed'};
   if(row.status!=='running')fail('La solicitud ya no admite resultados.',409);
   if(row.lease_until<at)fail('La reserva de la respuesta ha caducado.',409);
-  const worldContext=JSON.parse(row.parameters||'{}').worldContext;
-  if(worldContext)value.worldContext=worldContext;
+  value=attachLiaRuntime(value,{worldContext:JSON.parse(row.parameters||'{}').worldContext});
   const extra=[];
   if(row.kind==='lor'){
    const lor=sanitizeProcessTelemetry({lor:result.lor})?.lor;if(result.lor?.synthetic!==true||!lor||![lor.baseline,lor.score,lor.delta,lor.negativeControlDelta].every(Number.isFinite))fail('El experimento LOR no produjo métricas válidas.');

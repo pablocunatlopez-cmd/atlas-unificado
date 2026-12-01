@@ -1,4 +1,5 @@
 import {LIA_IDENTITY} from '../../public/house/lia-identity.js';
+import {formatResidentObservationContext} from './resident-conversation.mjs';
 
 export const LIA_RUNTIME_VERSION='1.0';
 
@@ -18,7 +19,18 @@ export function liaRuntimeMetadata(){
  });
 }
 
-export function attachLiaRuntime(result){
+export function prepareLiaRuntimeMessages(messages,original,worldContext){
+ if(!worldContext)return messages;
+ const suffix='\n\n'+formatResidentObservationContext(worldContext);
+ const selected=messages.at(-1).content.length+suffix.length<=6000?messages:original;
+ const transport=selected.map(message=>({...message}));
+ transport[transport.length-1].content+=suffix;
+ while(transport.length>1&&transport.reduce((total,item)=>total+item.content.length,0)>10000)transport.shift();
+ while(transport[0]?.role==='assistant')transport.shift();
+ return transport;
+}
+
+export function attachLiaRuntime(result,{worldContext}={}){
  if(!result||typeof result!=='object')return result;
- return {...result,liaRuntime:liaRuntimeMetadata()};
+ return {...result,liaRuntime:liaRuntimeMetadata(),...(worldContext?{worldContext}:{})};
 }

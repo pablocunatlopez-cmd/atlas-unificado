@@ -36,11 +36,15 @@ la disponibilidad del puente ni una respuesta real del modelo local.
 
 ## Parcial o desconectado
 
-- `lia-runtime.mjs` aporta **metadatos de identidad**, no un coordinador común
-  que procese el estado de la casa, memoria, herramientas y eventos.
+- `lia-runtime.mjs` prepara para un turno la ventana de conversación y la
+  instantánea de observaciones que el usuario haya seleccionado; también
+  adjunta la identidad y la instantánea del servidor al resultado. La cola
+  sigue controlando el acceso, la persistencia y las reservas. El runtime no
+  coordina todavía herramientas, cambios de estado del mundo ni memoria
+  semántica verificada.
 - La casa no envía automáticamente observaciones al chat: cada inclusión
   requiere selección explícita. Las instantáneas de turnos anteriores se
-  restauran en la interfaz, pero no se incorporan automáticamente a nuevos
+  restauran en el chat y en la vista de ejecuciones de Lía, pero no se incorporan automáticamente a nuevos
   turnos. El historial acotado no equivale a memoria semántica verificada ni
   acredita que el modelo haya interpretado correctamente los datos.
 - La memoria de habitantes se basa en telemetría compartida del coordinador,
