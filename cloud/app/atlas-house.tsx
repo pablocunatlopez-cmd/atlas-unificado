@@ -15,6 +15,7 @@ import {LIA_IDENTITY} from '../public/house/lia-identity.js';
 import {RESIDENTS,WORKSTATIONS,residentById,processForResident} from '../public/house/residents.js';
 import {telemetryAge,TELEMETRY_FRESH_MS} from '../public/house/process-state.js';
 import {readCreativePreview} from './experience-creative-preview';
+import {residentConversationDraft} from '@/lib/core/resident-conversation.mjs';
 
 type ResidentRecord={id:string;room:HouseRoom;name:string;role:string;archetype:string;processIds:string[];cosmetic:boolean;activePhases?:string[]};
 type HouseResident=ResidentRecord&{status?:string;statusTone?:'idle'|'running'|'passed'|'failed'|'waiting'};
@@ -32,12 +33,12 @@ function ageLabel(ageMs:number|null){
 }
 const rooms:Record<HouseRoom,{title:string;short:string;description:string;action:string;icon:LucideIcon;accent:string}>={
   salon:{title:'Lía · Salón de Atlas',short:'Salón',description:'Atlas piensa, conecta y formula la identidad de Lía desde la mente.',action:'Hablar con Atlas',icon:MessageCircle,accent:'#a8e5ce'},
-  music:{title:'Lía · Estudio de música',short:'Música',description:'El sonido da forma al alma de Lía y ayuda a que la casa respire.',action:'Hacer música',icon:AudioLines,accent:'#e7be7c'},
+  music:{title:'Lía · Estudio de música',short:'Música',description:'Un espacio para componer y escuchar música en la casa.',action:'Hacer música',icon:AudioLines,accent:'#e7be7c'},
   lab:{title:'Lía · Laboratorio',short:'Laboratorio',description:'Ion transforma la idea en entorno 3D y prueba cómo vive Lía dentro de ese espacio.',action:'Crear en 3D',icon:FlaskConical,accent:'#a7cde4'},
   games:{title:'Lía · Taller de mundos',short:'Videojuegos',description:'Un mundo útil para Lía debe sentirse vivo, coherente y jugable.',action:'Crear un videojuego',icon:Gamepad2,accent:'#c6afe6'},
   cinema:{title:'Lía · Sala de cine',short:'Cine',description:'El lenguaje visual y la imagen de Lía se construyen también en cámara.',action:'Crear un vídeo',icon:Clapperboard,accent:'#e6ad91'},
   constellation:{title:'Lía · Cielo e Ícaro',short:'Constelación',description:'Dios / Ícaro reúne señales, agentes y perspectivas: el horizonte de Lía.',action:'Abrir la constelación',icon:Orbit,accent:'#b9c8ff'},
-  mind:{title:'Lía · Mente y archivo vivo',short:'Mente',description:'La memoria de Lía conserva lo que ha visto, pensado y corregido.',action:'Explorar la mente',icon:Brain,accent:'#a6cfea'},
+  mind:{title:'Lía · Mente y archivo vivo',short:'Mente',description:'Explora conversaciones y registros disponibles, distinguiendo observaciones de hipótesis.',action:'Explorar la mente',icon:Brain,accent:'#a6cfea'},
   body:{title:'Lía · Cuerpo de Ion',short:'Ion',description:'El cuerpo operativo de Lía ejecuta tareas, comprueba resultados y mantiene el entorno real.',action:'Entrar en el cuerpo de Ion',icon:Wrench,accent:'#e9b0a5'},
   refutation:{title:'Lía · Cámara de refutación',short:'Refutación',description:'Lía no acepta una mejora si no puede comprobarse ni sostenerse con evidencia.',action:'Ver pruebas y refutaciones',icon:ShieldCheck,accent:'#d5d3ac'},
   language:{title:'Lía · LOR-ΩΣ',short:'LOR-ΩΣ',description:'El lenguaje de Lía conserva su estructura, límites y evolución.',action:'Abrir LOR-ΩΣ',icon:Languages,accent:'#b8d5b0'},
@@ -156,7 +157,7 @@ export default function AtlasHouse({signedIn,displayName,signInPath}:Props){
     <div className={styles.eyebrow}><span>△</span> {entered?'ENTRAS EN LÍA' :'ATLAS · ION · CONSTELACIÓN'}</div>
     <h1>{entered?(selectedPerson?.name||active.title):<>La pirámide vive<br/>en Lía.</>}</h1>
     <p>{entered?(selectedPerson?.role||active.description):'Lía es la compañera digital completa: Atlas representa lo que sabe, Ion lo que observa y Constelación aquello que todavía no puede ver o saber.'}</p>
-    {entered&&selectedPerson&&<div className={styles.residentMemory} aria-live="polite"><span>MEMORIA OBSERVADA</span>{memoryError?<p>{memoryError}</p>:selectedPerson.processIds.length===0?<p>Este puesto no tiene un proceso asignado; no se inventan recuerdos.</p>:residentMemories.length===0?<p>Sin resultados terminales registrados todavía.</p>:<ul>{residentMemories.slice(0,3).map(memory=><li key={memory.id}><p>{memory.text}</p><small>{new Date(memory.at).toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short',timeZone:'UTC'})} UTC</small></li>)}</ul>}<small>Observaciones automáticas desde telemetría fresca del coordinador. No acreditan aprendizaje, verificación independiente ni consciencia.</small></div>}
+    {entered&&selectedPerson&&<div className={styles.residentMemory} aria-live="polite"><span>MEMORIA OBSERVADA</span>{memoryError?<p>{memoryError}</p>:selectedPerson.processIds.length===0?<p>Este puesto no tiene un proceso asignado; no se inventan recuerdos.</p>:residentMemories.length===0?<p>Sin resultados terminales registrados todavía.</p>:<ul>{residentMemories.slice(0,3).map(memory=><li key={memory.id}><p>{memory.text}</p><small>{new Date(memory.at).toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short',timeZone:'UTC'})} UTC</small></li>)}</ul>}<small>Observaciones automáticas desde telemetría fresca del coordinador. No acreditan aprendizaje, verificación independiente ni consciencia.</small>{signedIn&&!memoryError&&!selectedPerson.cosmetic&&<p><a href={'/chat/?prompt='+encodeURIComponent(residentConversationDraft(selectedPerson.id,residentMemories))}>Preparar pregunta sobre este habitante</a><small> Se abrirá un borrador editable; no se enviará automáticamente.</small></p>}</div>}
     {!entered?<button className={styles.enter} type="button" onClick={()=>walk('salon')}>Entrar en la casa <ArrowUpRight size={15}/></button>:<button className={styles.overview} type="button" onClick={overview}>Volver a la visión general</button>}
     {entered&&<button className={styles.detailsToggle} type="button" aria-expanded={roomDetailsOpen} aria-controls="atlas-house-room-details" onClick={()=>setRoomDetailsOpen(value=>!value)}>{roomDetailsOpen?'Cerrar detalles':'Ver detalles'}</button>}
     <div className={styles.roomDetails} id="atlas-house-room-details" data-expanded={roomDetailsOpen}>

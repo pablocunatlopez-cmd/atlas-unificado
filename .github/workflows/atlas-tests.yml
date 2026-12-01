@@ -30,4 +30,4 @@ jobs:
       - name: Run source tests
         run: npm test
       - name: Run cloud conversation and runtime tests
-        run: node --test cloud/lib/cloud/queue.test.mjs cloud/lib/core/lia-runtime.test.mjs
+        run: node --test cloud/lib/cloud/queue.test.mjs cloud/lib/core/lia-runtime.test.mjs cloud/lib/core/resident-conversation.test.mjs

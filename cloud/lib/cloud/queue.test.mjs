@@ -6,6 +6,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createCloudQueue} from './queue.mjs';
 import {RESIDENT_MEMORY_RETENTION_MS} from '../core/resident-memory.mjs';
+import {residentConversationDraft} from '../core/resident-conversation.mjs';
 import {classifyLiaChatSources} from '../../../continuous/lia-chat-provenance.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 function fixture(t,options={}){
@@ -118,6 +119,19 @@ test('autonomous resident observations are idempotent, attributed and closed to 
  advance(30*60*1000+1);
  assert.equal((await queue.observeResidentEvents({...telemetry,at:new Date(now()).toISOString()})).observed,3);
  assert.equal((await queue.residentMemories('lab-bench')).memories.length,2);
+});
+
+test('a user-selected resident observation can travel as an editable conversation message without crossing users',async t=>{
+ const {queue,now}=fixture(t);
+ await queue.observeResidentEvents({at:new Date(now()).toISOString(),connected:true,processes:[{id:'experience',state:'passed',phase:'apply',label:'Contraste'}]});
+ const memory=await queue.residentMemories('lab-bench');
+ const draft=residentConversationDraft(memory.residentId,memory.memories);
+ assert.match(draft,new RegExp(memory.memories[0].id));
+ const accepted=await queue.enqueue('owner',next(draft));
+ const {job}=await queue.claim(bridge);
+ assert.equal(job.messages.at(-1).content,draft);
+ assert.equal((await queue.conversation('owner',accepted.conversationId)).messages[0].content,draft);
+ await assert.rejects(queue.conversation('other',accepted.conversationId),error=>error.status===404);
 });
 
 test('only one pending turn per conversation, cancellation invalidates the lease',async t=>{

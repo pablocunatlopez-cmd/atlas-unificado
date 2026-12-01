@@ -26,14 +26,21 @@ la disponibilidad del puente ni una respuesta real del modelo local.
   relaciona puestos existentes con procesos. `resident-memory.mjs` produce
   observaciones acotadas de resultados reportados y la cola las conserva. No
   son pensamientos, recuerdos personales ni verificación independiente.
+- Al seleccionar un puesto, el usuario puede preparar un borrador de chat
+  con hasta tres referencias de observaciones registradas. El borrador es
+  editable y solo se envía al confirmarlo; la conversación lo conserva
+  como mensaje del usuario. La referencia y sus datos públicos se incluyen en
+  la URL del borrador y, por tanto, pueden quedar en el historial del navegador.
+  No se incorpora texto arbitrario de la telemetría ni se afirma verificación.
 
 ## Parcial o desconectado
 
 - `lia-runtime.mjs` aporta **metadatos de identidad**, no un coordinador común
   que procese el estado de la casa, memoria, herramientas y eventos.
-- La información de la casa y las observaciones de sus habitantes no se envían
-  al contexto del chat. El historial de conversación se entrega de forma
-  acotada al puente, pero no equivale a memoria semántica verificada.
+- La casa no envía automáticamente observaciones al chat: la vía disponible
+  depende de que el usuario prepare, revise y envíe el borrador. El historial
+  se entrega de forma acotada al puente, pero no equivale a memoria semántica
+  verificada ni acredita que el modelo haya interpretado correctamente datos.
 - La memoria de habitantes se basa en telemetría compartida del coordinador,
   no en acciones autónomas de personajes ni en memoria por conversación.
   `lia-inner-world.tsx` es una visualización CSS, no un sensor del mundo 3D.
@@ -48,8 +55,9 @@ la disponibilidad del puente ni una respuesta real del modelo local.
 Usuario → chat cloud → autenticación y cola D1 → puente HTTPS saliente →
 `/chat/message` local → resultado y procedencia acotada → trabajo D1 →
 restauración del chat. En paralelo, casa → telemetría reportada →
-observaciones de residentes → D1 → vista de residente. No existe aún una
-conexión demostrada de esas observaciones al contexto conversacional.
+observaciones de residentes → D1 → vista de residente → borrador editable →
+mensaje del usuario y contexto de la conversación, solo si el usuario lo envía.
+El modelo recibe una copia aportada por el usuario, no una prueba autenticada.
 
 ## Riesgos y no verificado
 
@@ -59,6 +67,6 @@ conexión demostrada de esas observaciones al contexto conversacional.
   deterministas del coordinador: ese indicador requiere revisión.
 - No se ha comprobado aquí Sites, D1 de producción, sesión del navegador, PC,
   Qwen, GPU ni una conversación extremo a extremo con servicios desplegados.
-- Integrar contexto del mundo requiere definir ámbito, consentimiento, frescura,
-  procedencia y tratamiento como datos no confiables antes de enviarlo al
-  modelo. No debe mezclarse automáticamente con memorias privadas de usuarios.
+- Una integración automática o de observaciones privadas requeriría definir
+  ámbito, consentimiento, frescura y procedencia verificable. No debe mezclarse
+  automáticamente con memorias privadas de usuarios.
