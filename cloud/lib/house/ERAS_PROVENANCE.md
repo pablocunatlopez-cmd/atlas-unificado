@@ -10,6 +10,15 @@ Base recuperada del proyecto ERAS · Crónicas de la Humanidad del usuario, revi
 
 El plano y las colisiones se prueban en `lib/house/layout.test.mjs`. La apariencia, los FPS y la grabación requieren comprobación en un navegador con contexto gráfico; las pruebas de geometría no sustituyen esa comprobación.
 
+En vista de recorrido se puede seleccionar un habitante cercano por su figura o
+etiqueta, siempre dentro de la sala actual y sin atravesar paredes y mobiliario
+opacos estáticos.
+El panel de habitantes sigue disponible como alternativa accesible. Al caminar
+entre salas, el iframe comunica la sala al panel exterior. El estanque y el
+jardín son elementos visuales procedurales; no simulan agua ni datos del mundo.
+La cámara general encuadra las salas y la terraza según la proporción de la
+pantalla y la orientación; sus pruebas geométricas no miden rendimiento móvil.
+
 ## Ampliación de procesos y lenguaje
 
 La casa añade una nueva ala con Mente/Archivo, Animal/Cuerpo de Ion, Refutación y LOR-ΩΣ, conectada al plano anterior por cuatro puertas transitables. El observatorio representa Cielo/Constelación: información y agentes con procedencia. Dios/Suceso conserva la apertura a lo que exceda el entendimiento del sistema y las incógnitas, sin reducirse a ese catálogo ni a un revisor omnisciente. Un triángulo tridimensional alrededor del centro de observación conserva el marco de organización; no afirma conciencia ni reconstruye un organigrama visual que todavía no se ha podido observar.

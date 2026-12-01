@@ -74,3 +74,23 @@ test('operator labels stay above the head, cap at 160 CSS pixels and disappear i
  camera.position.set(7,1.64,4);camera.lookAt(sprite.position);creatures.update(3,camera,height);assert.equal(sprite.visible,false);
  assert.ok(sprite.position.y-.25>1.44,'the full-size lab label clears the fox ears');assert.equal(scene.getObjectByName('atlas-resident-label-cinema-audience-1'),undefined);
 });
+
+test('real ray hits select the nearby resident or label without crossing rooms',t=>{
+ const {creatures,scene,bodies,heads}=fixture(t),camera=new THREE.PerspectiveCamera(67,1,.08,190);
+ const resident=residentById('lab-bench'),index=RESIDENTS.indexOf(resident),raycaster=new THREE.Raycaster();
+ camera.position.set(-8.2,1.3,-3.6);camera.lookAt(-8.2,1.07,-5.35);camera.updateMatrixWorld();
+ creatures.update(1,camera,600);scene.updateMatrixWorld(true);
+ raycaster.setFromCamera(new THREE.Vector2(0,0),camera);
+ const hits=raycaster.intersectObjects(creatures.targets.filter(object=>object.visible),false);
+ assert.ok(hits.some(hit=>hit.object===bodies||hit.object===heads));
+ assert.equal(creatures.pick(hits,'lab')?.id,resident.id);
+ assert.equal(creatures.pick(hits,'music'),null);
+ const sprite=scene.getObjectByName('atlas-resident-label-lab-bench');
+ camera.lookAt(sprite.position);camera.updateMatrixWorld();
+ raycaster.setFromCamera(new THREE.Vector2(0,0),camera);
+ assert.equal(creatures.pick(raycaster.intersectObject(sprite),'lab')?.id,resident.id);
+ sprite.visible=false;
+ assert.equal(creatures.pick([{object:sprite,distance:1}],'lab'),null);
+ assert.equal(creatures.pick([{object:bodies,instanceId:-1,distance:1},{object:heads,instanceId:RESIDENTS.length*6,distance:1}],'lab'),null);
+ assert.equal(creatures.pick([{object:bodies,instanceId:index*18,distance:9}],'lab'),null);
+});
