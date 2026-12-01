@@ -3,7 +3,7 @@ export function createCloudQueue(db:D1Database,options?:{now?:()=>number;uuid?:(
  enqueue(userId:string,input:Record<string,unknown>):Promise<{jobId:string;conversationId:string;status:string}>;
  status():Promise<Record<string,unknown>>;
  conversations(userId:string):Promise<Record<string,unknown>>;
- conversation(userId:string,id:string):Promise<{conversation:{id:string;title:string;updatedAt:string};messages:Array<{id:string;role:string;content:string;createdAt:string}>;executionEvents:Array<{jobId:string;status:'completed';model?:string;modelName?:string;liaRuntime?:unknown;liaProvenance?:unknown;worldContext?:unknown}>;pendingJob?:{id:string;status:string}}>;
+ conversation(userId:string,id:string):Promise<{conversation:{id:string;title:string;updatedAt:string};messages:Array<{id:string;role:string;content:string;createdAt:string}>;memories:Array<{messageId:string;residentId:string;category:string;createdAt:string}>;executionEvents:Array<{jobId:string;status:'completed';model?:string;modelName?:string;liaRuntime?:unknown;liaProvenance?:unknown;worldContext?:unknown;residentAction?:unknown}>;pendingJob?:{id:string;status:string}}>;
  conversationExecutionEvents(userId:string,id:string):Promise<{events:Array<Record<string,unknown>>}>;
  getJob(userId:string,id:string):Promise<Record<string,unknown>|null>;
  cancel(userId:string,id:string):Promise<Record<string,unknown>|null>;
@@ -12,5 +12,8 @@ export function createCloudQueue(db:D1Database,options?:{now?:()=>number;uuid?:(
  complete(input:Record<string,unknown>):Promise<Record<string,unknown>>;
  fail(input:Record<string,unknown>):Promise<Record<string,unknown>>;
  observeResidentEvents(telemetry:unknown):Promise<{observed:number}>;
- residentMemories(residentId:string):Promise<{residentId:string;memories:Array<{id:string;processId:string;state:string;phase:string|null;text:string;at:string;observedAt:string}>}>;
+ observeResidentWorldEvents(telemetry:unknown):Promise<{observed:number}>;
+ residentMemories(residentId:string):Promise<{residentId:string;memories:Array<{id:string;processId:string;state:string;phase:string|null;text:string;at:string;observedAt:string}>;worldState:Record<string,unknown>}>;
+ saveConversationMemory(userId:string,conversationId:string,input:Record<string,unknown>):Promise<Record<string,unknown>>;
+ deleteConversationMemory(userId:string,conversationId:string,input:Record<string,unknown>):Promise<Record<string,unknown>>;
 };

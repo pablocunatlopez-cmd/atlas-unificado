@@ -5,7 +5,11 @@ export async function GET(){
   const service=queue(),status=await service.status();
   // The house forms memories autonomously while it polls the bridge. This is a
   // best-effort side effect: a missing migration must not hide live status.
-  try{await service.observeResidentEvents((status as {capabilities?:{processTelemetry?:unknown}}).capabilities?.processTelemetry);}catch{}
+  const telemetry=(status as {capabilities?:{processTelemetry?:unknown}}).capabilities?.processTelemetry;
+  if((status as {online?:unknown}).online===true){
+   try{await service.observeResidentEvents(telemetry);}catch{console.error('No se pudieron persistir las observaciones de habitantes.');}
+   try{await service.observeResidentWorldEvents(telemetry);}catch{console.error('No se pudieron persistir las transiciones observadas del mundo.');}
+  }
   return cloudJson(status);
  }catch(error){return cloudError(error);}
 }

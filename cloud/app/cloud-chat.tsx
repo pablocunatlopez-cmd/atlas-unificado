@@ -6,16 +6,17 @@ import {residentById} from '../public/house/residents.js';
 import {residentObservationContext} from '@/lib/core/resident-conversation.mjs';
 
 type LiaProvenance={identity?:string;items?:Array<{component?:string;provenance?:string;evidenceVerified?:boolean}>;unknownComponent?:string;truthVerified?:boolean};
-type WorldContext={residentId:string;residentName:string;role:string;processIds:string[];activePhases:string[];observations:Array<{referencia:string;proceso:string;resultado:string;fase:string|null;fecha:string}>};
-type Message={id?:string;role:'user'|'assistant';content:string;createdAt?:string;model?:string;modelName?:string;liaProvenance?:LiaProvenance;liaRuntime?:LiaRuntime;worldContext?:WorldContext};
+type MemoryCategory='HECHO'|'INFERENCIA'|'HIPOTESIS'|'METAFORA'|'REFUTADO'|'DESCONOCIDO';
+type WorldContext={residentId:string;residentName:string;role:string;processIds:string[];activePhases:string[];observations:Array<{referencia:string;proceso:string;resultado:string;fase:string|null;fecha:string}>;worldState?:{status:'fresh'|'stale'|'unknown';observedAt:string|null;processes:Array<{processId:string;state:string;phase:string|null}>;events:Array<{id:string;processId:string;previousState:string|null;state:string;phase:string|null;telemetryAt:string}>};personalMemories?:Array<{id:string;category:MemoryCategory;sourceMessageId:string;content:string;createdAt:string}>};
+type Message={id?:string;role:'user'|'assistant';content:string;createdAt?:string;model?:string;modelName?:string;liaProvenance?:LiaProvenance;liaRuntime?:LiaRuntime;worldContext?:WorldContext;memory?:{residentId:string;category:MemoryCategory}};
 type Conversation={id:string;title:string;updatedAt?:string};
 type MotorStatus={online:boolean;modelName?:string;lastSeen?:string|null;sessionRequired?:boolean;capabilities?:{gpuMode?:string}};
 type JobStatus='queued'|'pending'|'running'|'completed'|'failed'|'cancelled'|'reconnecting';
 type Job={id:string;status:JobStatus};
 type LiaRuntime={version?:string;name?:string;wholeSystem?:boolean;vertices?:Array<{id?:string;component?:string;domain?:string;meaning?:string}>;epistemicRule?:string;consciousnessClaim?:boolean;autonomousActionClaim?:boolean};
-type ExecutionEvent={jobId:string;status:JobStatus;model?:string;modelName?:string;liaRuntime?:LiaRuntime|null;liaProvenance?:LiaProvenance|null;worldContext?:WorldContext;liaExecutionAudit?:unknown;liaHypotheses?:unknown[];liaTransitionJournal?:unknown[]};
+type ExecutionEvent={jobId:string;status:JobStatus;model?:string;modelName?:string;liaRuntime?:LiaRuntime|null;liaProvenance?:LiaProvenance|null;worldContext?:WorldContext;residentAction?:{residentId:string;processId:string;kind:string;outcomeReference:string;status:string;outcomeVerified:boolean};liaExecutionAudit?:unknown;liaHypotheses?:unknown[];liaTransitionJournal?:unknown[]};
 type JobResult={status:JobStatus;conversationId?:string;result?:{answer?:string;modelName?:string;model?:string;liaProvenance?:LiaProvenance;liaRuntime?:LiaRuntime};error?:string};
-type Detail={conversation?:Conversation;messages:Message[];executionEvents?:ExecutionEvent[];pendingJob?:Job|null};
+type Detail={conversation?:Conversation;messages:Message[];memories?:Array<{messageId:string;residentId:string;category:MemoryCategory}>;executionEvents?:ExecutionEvent[];pendingJob?:Job|null};
 type Props={signedIn:boolean;displayName:string;signInPath:string};
 const prompts=[
  {icon:'code',title:'Construir con código',description:'De una idea a una solución concreta.',text:'Ayúdame a programar una idea. Empieza por preguntarme el objetivo y después propón una solución completa con sus pruebas.'},
@@ -23,6 +24,7 @@ const prompts=[
  {icon:'spark',title:'Explorar una pregunta',description:'Entender, conectar y contrastar.',text:'Quiero explorar una idea contigo. Ayúdame a separar lo que sabemos de lo que necesitamos comprobar.'},
  {icon:'branch',title:'Poner una idea a prueba',description:'Supuestos y contraejemplos útiles.',text:'Refuta esta idea: busca sus supuestos ocultos y el contraejemplo más fuerte. La idea es: '},
 ];
+const MEMORY_OPTIONS:MemoryCategory[]=['HECHO','INFERENCIA','HIPOTESIS','METAFORA','REFUTADO','DESCONOCIDO'];
 
 function Icon({name,size=20}:{name:string;size?:number}){
  const shapes:Record<string,ReactNode>={
@@ -99,6 +101,7 @@ export default function CloudChat({signedIn,displayName,signInPath}:Props){
  const[conversationId,setConversationId]=useState<string|null>(null);const[title,setTitle]=useState('Una nueva conversación');const[messages,setMessages]=useState<Message[]>([]);const[visibleLimit,setVisibleLimit]=useState(80);
  const[draft,setDraft]=useState('');const[internet,setInternet]=useState(false);const[sidebarOpen,setSidebarOpen]=useState(false);
  const[residentId,setResidentId]=useState<string|null>(null);const[worldPreview,setWorldPreview]=useState<WorldContext|null>(null);const[worldError,setWorldError]=useState('');const[includeWorld,setIncludeWorld]=useState(false);
+ const[memoryCategories,setMemoryCategories]=useState<Record<string,MemoryCategory>>({});const[savingMemory,setSavingMemory]=useState<string|null>(null);
  const[job,setJob]=useState<Job|null>(null);const[polling,setPolling]=useState(false);const[submitting,setSubmitting]=useState(false);const[loadingThread,setLoadingThread]=useState(false);const[cancelling,setCancelling]=useState(false);
  const[error,setError]=useState('');const[notice,setNotice]=useState('');const[copied,setCopied]=useState(false);
  const inputRef=useRef<HTMLTextAreaElement>(null),scrollRef=useRef<HTMLDivElement>(null),bottomRef=useRef<HTMLDivElement>(null);
@@ -124,8 +127,8 @@ export default function CloudChat({signedIn,displayName,signInPath}:Props){
  useEffect(()=>{
   if(!residentId||!signedIn)return;
   const controller=new AbortController();setWorldPreview(null);setWorldError('');
-  readJson<{memories:unknown[]}>('/api/house/memory?resident='+encodeURIComponent(residentId),{signal:controller.signal})
-   .then(data=>setWorldPreview(residentObservationContext(residentId,data.memories)))
+  readJson<{memories:unknown[];worldState?:unknown}>('/api/house/memory?resident='+encodeURIComponent(residentId),{signal:controller.signal})
+   .then(data=>setWorldPreview(residentObservationContext(residentId,data.memories,{worldState:data.worldState})))
    .catch(problem=>{if(!controller.signal.aborted)setWorldError(problem instanceof Error?problem.message:'No se pudieron cargar las observaciones.');});
   return()=>controller.abort();
  },[residentId,signedIn]);
@@ -141,7 +144,14 @@ export default function CloudChat({signedIn,displayName,signInPath}:Props){
   if(sequence.current!==current||!mounted.current)return null;
   setConversationId(id);setTitle(detail.conversation?.title||'Conversación de Atlas');
   const events=new Map((detail.executionEvents||[]).map(event=>[event.jobId,event]));
-  setMessages(validMessages(detail.messages).map(message=>{if(message.role!=='assistant'||!message.id)return message;const event=events.get(message.id.replace(/-assistant$/,''));return event?{...message,model:event.model,modelName:event.modelName,liaProvenance:event.liaProvenance||undefined,liaRuntime:event.liaRuntime||undefined,worldContext:event.worldContext}:message;}));
+  const memories=new Map((detail.memories||[]).map(memory=>[memory.messageId,memory]));
+  setMessages(validMessages(detail.messages).map(message=>{
+   if(!message.id)return message;
+   const jobId=message.id.replace(/-(?:assistant|user)$/,''),event=events.get(jobId),memory=memories.get(message.id);
+   return {...message,...(message.role==='assistant'?{model:event?.model,modelName:event?.modelName,liaProvenance:event?.liaProvenance||undefined,liaRuntime:event?.liaRuntime||undefined}:{}),
+    ...(event?.worldContext?{worldContext:event.worldContext}:{}),...(memory?{memory:{residentId:memory.residentId,category:memory.category}}:{})};
+  }));
+  setMemoryCategories({});
   setVisibleLimit(80);nearBottom.current=true;
   return detail;
  }
@@ -205,6 +215,24 @@ export default function CloudChat({signedIn,displayName,signInPath}:Props){
    }else{setDraft(previous=>previous||pendingText.current);setNotice('Parada solicitada. Tu mensaje está listo para editarlo.');}
    void refreshArchive();
   }
+  async function toggleMemory(message:Message){
+   if(!conversationId||!message.id||!message.worldContext||savingMemory)return;
+   const input={residentId:message.memory?.residentId||message.worldContext.residentId,messageId:message.id};
+   setSavingMemory(message.id);setError('');
+   try{
+    if(message.memory){
+     await readJson(`/api/cloud/conversations/${encodeURIComponent(conversationId)}/memories`,{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify(input),signal:AbortSignal.timeout(15000)});
+     setMessages(previous=>previous.map(item=>item.id===message.id?({...item,memory:undefined}):item));
+     setNotice('Memoria personal eliminada.');
+    }else{
+     const category=memoryCategories[message.id]||'HECHO';
+     await readJson(`/api/cloud/conversations/${encodeURIComponent(conversationId)}/memories`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...input,category}),signal:AbortSignal.timeout(15000)});
+     setMessages(previous=>previous.map(item=>item.id===message.id?({...item,memory:{residentId:input.residentId,category}}):item));
+     setNotice('Memoria personal guardada para '+message.worldContext.residentName+'.');
+    }
+   }catch(problem){setError(problem instanceof Error?problem.message:'No se pudo actualizar la memoria.');}
+   finally{setSavingMemory(null);}
+  }
   catch(problem){setError(problem instanceof Error?problem.message:'No se pudo solicitar la parada.');}
   finally{setCancelling(false);}
  }
@@ -251,13 +279,25 @@ export default function CloudChat({signedIn,displayName,signInPath}:Props){
       {messages.length>visibleLimit?<button type="button" className={styles.earlier} onClick={()=>setVisibleLimit(previous=>previous+80)}>Ver mensajes anteriores <span>↑</span></button>:null}
       {messages.slice(-visibleLimit).map((message,index)=><article key={message.id||`${index}-${message.role}`} className={`${styles.message} ${message.role==='user'?styles.userMessage:styles.assistantMessage}`}><div className={styles.messageAvatar}>{message.role==='user'?firstName.slice(0,1).toUpperCase():<Eye/>}</div><div className={styles.messageMain}><div className={styles.messageAuthor}>{message.role==='user'?'Tú':'Lía'}{message.role==='assistant'?<span>{message.model==='atlas-local'?'QWEN · '+(message.modelName||'TU PC'):message.model==='atlas-coordinator'?'ATLAS · '+(message.modelName||'COORDINADOR'):'ORIGEN NO REGISTRADO'}</span>:null}</div><div className={styles.messageBody}>{message.role==='assistant'?<Markdown text={message.content}/>:<p>{message.content}</p>}</div>{message.worldContext?<details><summary>Perfil conversacional · {message.worldContext.residentName}</summary><p>Función registrada: {message.worldContext.role}. Perfil simbólico, no agente independiente.</p><p>Instantánea histórica, no verificada; no demuestra que el modelo la haya interpretado correctamente.</p><ul>{message.worldContext.observations.map(item=><li key={item.referencia}>{item.referencia} · {item.fecha}</li>)}</ul>{!message.worldContext.observations.length&&<p>No había observaciones válidas registradas.</p>}</details>:null}{message.role==='assistant'&&message.liaProvenance?<div role="note" aria-label="Procedencia de la respuesta" style={{fontSize:12,opacity:.78,marginTop:8}}>Lía · Atlas: {message.liaProvenance.items?.filter(item=>item.component==='Atlas').length||0} referencias · Ion: {message.liaProvenance.items?.filter(item=>item.component==='Ion').length||0} fuentes consultadas · Constelación: incertidumbre conservada. Fuentes no verificadas.</div>:null}{message.role==='assistant'&&message.liaRuntime?<div role="note" aria-label="Runtime de Lía" style={{fontSize:11,opacity:.65,marginTop:5}}>Lía Runtime {message.liaRuntime.version||'1.0'} · identidad registrada · sin afirmación de consciencia.</div>:null}</div></article>)}
       {job?<div className={styles.pending} role="status"><span className={styles.pendingGlyph}>✳</span><div><strong>{job.status==='running'?'Conectando las ideas…':job.status==='reconnecting'?'Tu mensaje sigue guardado.':'Tu mensaje ya está en la nube.'}</strong><span>{job.status==='running'?'Qwen está respondiendo desde tu ordenador.':job.status==='reconnecting'?'La respuesta puede seguir en curso.':'Esperando a que el motor de tu PC lo recoja.'}</span></div>{!polling?<button type="button" onClick={()=>{setError('');void followJob(job.id,sequence.current);}}>Comprobar respuesta</button>:<span className={styles.pulseDots} aria-hidden="true"><i/><i/><i/></span>}</div>:null}
-     </div><div ref={bottomRef}/>
+     </div>
+     {messages.some(message=>message.worldContext&&message.id)?<section aria-label="Memoria personal por habitante" style={{margin:'1rem 0',padding:12,border:'1px solid #8885',borderRadius:12}}>
+      <h2 style={{fontSize:15}}>Memoria personal por habitante</h2>
+      <p style={{fontSize:12,opacity:.8}}>Solo se guardan referencias a mensajes que eliges. La categoría es tu clasificación, no una verificación de verdad; borrar la memoria no borra el mensaje original.</p>
+      {messages.filter(message=>message.worldContext&&message.id).map(message=><div key={message.id} style={{padding:'8px 0',borderTop:'1px solid #8883'}}>
+       <small>{message.role==='assistant'?'Lía':'Tú'} · {message.worldContext!.residentName}</small>
+       <blockquote style={{margin:'4px 0 8px',fontSize:13}}>{message.content.slice(0,240)}{message.content.length>240?'…':''}</blockquote>
+       <small>Contexto del turno: mundo {message.worldContext!.worldState?.status||'desconocido'} · {message.worldContext!.worldState?.events.length||0} transiciones observadas · {message.worldContext!.personalMemories?.length||0} memorias personales.</small>
+       {message.memory?<p>Guardado como {message.memory.category} · memoria privada de {message.worldContext!.residentName}.</p>:<label style={{fontSize:12}}>Clasificación <select value={memoryCategories[message.id!]||'HECHO'} onChange={event=>setMemoryCategories(previous=>({...previous,[message.id!]:event.target.value as MemoryCategory}))}>{MEMORY_OPTIONS.map(category=><option key={category} value={category}>{category}</option>)}</select></label>}
+       <button type="button" disabled={savingMemory!==null} onClick={()=>void toggleMemory(message)}>{savingMemory===message.id?'Guardando…':message.memory?'Eliminar memoria':'Guardar memoria'}</button>
+      </div>)}
+     </section>:null}
+     <div ref={bottomRef}/>
     </div>
    </div>
    <footer className={styles.composerArea}>
     <div className={styles.composerWrap}>
      <div className={styles.connectionNote}><span className={`${styles.dot} ${motor.online?styles.online:''}`}/><span>{!motorRead?'Comprobando el motor de tu ordenador…':motor.online?'Tu ordenador está conectado. Atlas puede responder.':'Puedes dejar un mensaje en cola; Qwen responderá cuando tu PC se conecte.'}</span></div>
-     {residentId&&<div style={{marginBottom:8,fontSize:13}}><label><input type="checkbox" checked={includeWorld} disabled={busy||!worldPreview} onChange={event=>setIncludeWorld(event.target.checked)}/> Usar el perfil conversacional de {worldPreview?.residentName||residentById(residentId)?.name} y aportar su contexto a esta pregunta</label><p>{worldPreview?`Función registrada: ${worldPreview.role}. En conversación y diseño Qwen, el perfil se añade al prompt de sistema. No supone ejecución autónoma ni altera otros motores.`:'Cargando el perfil del roster…'} El servidor incluirá hasta tres observaciones históricas solo si marcas esta opción. Los ejecutores solo se despachan para funciones compatibles.</p>{worldError?<p role="alert">{worldError}</p>:worldPreview?<ul>{worldPreview.observations.length?worldPreview.observations.map(item=><li key={item.referencia}>{item.referencia} · {item.fecha}</li>):<li>Sin observaciones válidas registradas.</li>}</ul>:<p>Cargando observaciones…</p>}</div>}
+     {residentId&&<div style={{marginBottom:8,fontSize:13}}><label><input type="checkbox" checked={includeWorld} disabled={busy||!worldPreview} onChange={event=>setIncludeWorld(event.target.checked)}/> Usar el perfil conversacional de {worldPreview?.residentName||residentById(residentId)?.name} y aportar su contexto a esta pregunta</label><p>{worldPreview?`Función registrada: ${worldPreview.role}. En conversación y diseño Qwen, el perfil se añade al prompt de sistema. No supone ejecución autónoma ni altera otros motores.`:'Cargando el perfil del roster…'} Al marcarlo se incluirán el estado fresco del mundo, eventos observados y hasta ocho memorias personales guardadas para este habitante. Si no hay telemetría reciente, su estado será desconocido. Los ejecutores solo se despachan para funciones compatibles.</p>{worldError?<p role="alert">{worldError}</p>:worldPreview?<div><p>Estado actual: {worldPreview.worldState?.status==='fresh'?'telemetría reciente reportada':worldPreview.worldState?.status==='stale'?'señal obsoleta; estado desconocido':'sin señal fresca; estado desconocido'}.</p><ul>{worldPreview.observations.length?worldPreview.observations.map(item=><li key={item.referencia}>{item.referencia} · {item.fecha}</li>):<li>Sin observaciones históricas registradas.</li>}</ul></div>:<p>Cargando observaciones…</p>}</div>}
      <div style={{marginBottom:8,fontSize:13}}>Lía utiliza la conversación principal de Atlas Unificado. Si el motor local está desconectado, tu mensaje queda en cola y no se inventa una respuesta de otro motor.</div><form className={styles.composer} onSubmit={event=>void submit(event)}><textarea ref={inputRef} value={draft} onChange={event=>setDraft(event.target.value)} onKeyDown={keyDown} rows={2} maxLength={6000} disabled={submitting||loadingThread} placeholder={signedIn?'Pregunta lo que quieras o cuéntale qué quieres crear…':'Tu próxima idea empieza aquí…'} aria-label="Mensaje para Atlas"/><div className={styles.composerTools}><button type="button" className={`${styles.internetToggle} ${internet?styles.internetOn:''}`} onClick={()=>setInternet(previous=>!previous)} disabled={busy} aria-pressed={internet} title="Pedir una consulta de fuentes públicas para este mensaje"><Icon name="globe" size={15}/>Internet<span className={styles.switchTrack}><i/></span></button><span className={styles.composerHint}>{draft.length>5500?`${draft.length}/6000`:'Qwen · motor local'}</span>{job?<button type="button" className={styles.stopButton} disabled={cancelling} onClick={()=>void cancel()}><span>■</span>{cancelling?'Deteniendo':'Detener'}</button>:<button type="submit" className={styles.sendButton} disabled={!signedIn||!draft.trim()||busy} aria-label="Enviar mensaje"><Icon name="arrow" size={20}/></button>}</div></form>
      <div className={styles.belowComposer}><span>La web y tu historial están en la nube. Qwen responde desde tu PC; debe estar encendido.</span><span className={styles.shortcut}>↵ Enviar <b>·</b> ⇧↵ Nueva línea</span></div>
      {error?<div className={styles.error} role="alert"><span>!</span><p>{error}</p><button type="button" onClick={()=>setError('')} aria-label="Cerrar aviso"><Icon name="close" size={14}/></button></div>:null}

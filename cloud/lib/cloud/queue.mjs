@@ -4,8 +4,9 @@ import {attachLiaRuntime} from '../core/lia-runtime.mjs';
 /** D1-backed, user-isolated handoff to the owner's local inference worker. */
 import {validateCreativePlan} from '../creative/plan.mjs';
 import {sanitizeProcessTelemetry} from '../core/process-telemetry.mjs';
-import {RESIDENT_MEMORY_LIMIT,RESIDENT_MEMORY_RETENTION_MS,buildResidentMemoryEvents,isResidentId} from '../core/resident-memory.mjs';
+import {RESIDENT_MEMORY_LIMIT,RESIDENT_MEMORY_RETENTION_MS,buildResidentMemoryEvents,buildResidentWorldEvents,isResidentId,residentWorldSnapshot} from '../core/resident-memory.mjs';
 import {residentObservationContext} from '../core/resident-conversation.mjs';
+import {TELEMETRY_FRESH_MS,telemetryAge} from '../../public/house/process-state.js';
 export class CloudQueueError extends Error {
  constructor(message,status=400){super(message);this.status=status;}
 }
@@ -13,6 +14,8 @@ const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]
 const MAX_MESSAGES=1000,LEASE_MS=300000;
 const active="('queued','running')";
 const RESIDENT_ACTION_PROCESS=Object.freeze({world:'creative',game:'creative',video:'video',lor:'lor',review:'review'});
+const MEMORY_CATEGORIES=new Set(['HECHO','INFERENCIA','HIPOTESIS','METAFORA','REFUTADO','DESCONOCIDO']);
+const MAX_RESIDENT_MEMORIES=100,RESIDENT_MEMORY_CONTEXT_LIMIT=8,RESIDENT_MEMORY_CONTEXT_CHARS=4000;
 const fail=(message,status=400)=>{throw new CloudQueueError(message,status);};
 const validId=value=>typeof value==='string'&&UUID.test(value);
 const safeTitle=text=>text.replace(/\s+/g,' ').trim().slice(0,80);
@@ -70,6 +73,56 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
   const row=await one('SELECT * FROM cloud_jobs WHERE id=? AND user_id=?',id,userId);
   if(!row)fail('Solicitud no encontrada.',404);return row;
  }
+ async function residentWorldState(residentId){
+  if(!isResidentId(residentId))fail('Habitante no válido.',404);
+  const row=await one('SELECT capabilities,last_seen FROM cloud_bridge ORDER BY last_seen DESC LIMIT 1');
+  let telemetry=null;
+  try{telemetry=JSON.parse(row?.capabilities||'{}').processTelemetry||null;}catch{}
+  if(telemetry&&(!row||now()-row.last_seen>=45000))telemetry={...telemetry,connected:false};
+  const snapshot=residentWorldSnapshot(residentId,telemetry,{now:now()});
+  const rows=await all('SELECT id,process_id,previous_state,previous_phase,state,phase,telemetry_at,observed_at FROM world_events WHERE resident_id=? ORDER BY observed_at DESC,id DESC LIMIT ?',residentId,RESIDENT_MEMORY_LIMIT);
+  return {...snapshot,events:rows.map(event=>({id:event.id,processId:event.process_id,previousState:event.previous_state||null,previousPhase:event.previous_phase||null,state:event.state,phase:event.phase||null,telemetryAt:event.telemetry_at,observedAt:new Date(event.observed_at).toISOString(),source:'coordinator-process-telemetry',verified:false}))};
+ }
+ async function savedResidentMemories(userId,residentId){
+  if(!isResidentId(residentId))fail('Habitante no válido.',404);
+  const rows=await all(`SELECT lm.id,lm.category,lm.source_message_id,lm.created_at,m.content
+   FROM lia_memories lm JOIN cloud_messages m ON m.id=lm.source_message_id
+   JOIN cloud_conversations c ON c.id=m.conversation_id AND c.user_id=lm.user_id
+   WHERE lm.user_id=? AND lm.resident_id=? ORDER BY lm.updated_at DESC,lm.id LIMIT ?`,userId,residentId,RESIDENT_MEMORY_CONTEXT_LIMIT);
+  const memories=[];let size=0;
+  for(const row of rows){
+   const content=String(row.content||'').replace(/\s+/g,' ').trim().slice(0,800);
+   if(!content||size+content.length>RESIDENT_MEMORY_CONTEXT_CHARS)continue;
+   memories.push({id:row.id,category:row.category,sourceMessageId:row.source_message_id,content,createdAt:new Date(row.created_at).toISOString()});
+   size+=content.length;
+  }
+  return memories;
+ }
+ async function saveConversationMemory(userId,conversationId,input){
+  if(!input||!isResidentId(input.residentId)||typeof input.messageId!=='string'||input.messageId.length>100||!MEMORY_CATEGORIES.has(input.category))fail('La memoria seleccionada no es válida.');
+  await ownedConversation(userId,conversationId);
+  const source=await one(`SELECT m.id,m.role FROM cloud_messages m JOIN cloud_conversations c ON c.id=m.conversation_id
+   WHERE m.id=? AND m.conversation_id=? AND c.user_id=?`,input.messageId,conversationId,userId);
+  if(!source||!['user','assistant'].includes(source.role))fail('El mensaje de origen no existe en esta conversación.',404);
+  const at=now(),id=uuid();
+  await statement(`INSERT OR IGNORE INTO lia_memories(id,user_id,resident_id,source_message_id,category,created_at,updated_at)
+   SELECT ?,?,?,?,?,?,? WHERE (SELECT count(*) FROM lia_memories WHERE user_id=? AND resident_id=?)<?`,
+   id,userId,input.residentId,input.messageId,input.category,at,at,userId,input.residentId,MAX_RESIDENT_MEMORIES).run();
+  const saved=await one('SELECT id,created_at FROM lia_memories WHERE user_id=? AND resident_id=? AND source_message_id=?',userId,input.residentId,input.messageId);
+  if(!saved)fail('Se alcanzó el límite de memorias para este habitante.',409);
+  await statement('UPDATE lia_memories SET category=?,updated_at=? WHERE user_id=? AND resident_id=? AND source_message_id=?',input.category,at,userId,input.residentId,input.messageId).run();
+  return {id:saved.id,residentId:input.residentId,messageId:input.messageId,category:input.category,createdAt:new Date(saved.created_at).toISOString()};
+ }
+ async function deleteConversationMemory(userId,conversationId,input){
+  if(!input||!isResidentId(input.residentId)||typeof input.messageId!=='string'||input.messageId.length>100)fail('La memoria seleccionada no es válida.');
+  await ownedConversation(userId,conversationId);
+  const result=await statement(`DELETE FROM lia_memories WHERE user_id=? AND resident_id=? AND source_message_id=?
+   AND EXISTS(SELECT 1 FROM cloud_messages m JOIN cloud_conversations c ON c.id=m.conversation_id
+   WHERE m.id=lia_memories.source_message_id AND m.conversation_id=? AND c.user_id=?)`,
+   userId,input.residentId,input.messageId,conversationId,userId).run();
+  if(!(Number(result?.meta?.changes)>0))fail('La memoria no existe en esta conversación.',404);
+  return {deleted:true,residentId:input.residentId,messageId:input.messageId};
+ }
  async function enqueue(userId,input){
   if(!input||typeof input.message!=='string'||!input.message.trim()||input.message.length>6000)fail('Escribe entre 1 y 6000 caracteres.');
   if(!validId(input.requestId))fail('El identificador de la solicitud no es válido.');
@@ -92,8 +145,9 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
   const previous=await one('SELECT * FROM cloud_jobs WHERE id=? AND user_id=?',id,userId);
   if(previous){if(previous.question!==message||previous.kind!==kind||!sameParameters(previous)||(input.conversationId&&input.conversationId!==previous.conversation_id))fail('Ese identificador ya pertenece a otra solicitud.',409);return {jobId:id,conversationId:previous.conversation_id,status:previous.status};}
   if(residentId!==undefined){
-   const memory=await residentMemories(residentId);
-   const worldContext=residentObservationContext(residentId,memory.memories);
+   const memory=await residentMemories(residentId),worldState=await residentWorldState(residentId);
+   const personalMemories=await savedResidentMemories(userId,residentId);
+   const worldContext=residentObservationContext(residentId,memory.memories,{worldState,personalMemories});
    parameters={...baseParameters,worldContext};
   }
   const serializedParameters=JSON.stringify(parameters);
@@ -143,11 +197,14 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
    JOIN cloud_messages m ON m.id=j.id||'-assistant' AND m.conversation_id=j.conversation_id AND m.role='assistant'
    WHERE j.conversation_id=? AND j.user_id=? AND j.status='completed' AND j.result IS NOT NULL
    ORDER BY m.rowid LIMIT ?`,id,userId,MAX_MESSAGES);
+  const memories=await all(`SELECT lm.source_message_id,lm.resident_id,lm.category,lm.created_at FROM lia_memories lm
+   JOIN cloud_messages m ON m.id=lm.source_message_id JOIN cloud_conversations c ON c.id=m.conversation_id
+   WHERE lm.user_id=? AND c.id=? ORDER BY lm.created_at,lm.id`,userId,id);
   const executionEvents=completed.map(job=>{
    const result=JSON.parse(job.result);
-   return {jobId:job.id,status:'completed',...(typeof result.model==='string'?{model:result.model}:{}),...(typeof result.modelName==='string'?{modelName:result.modelName}:{}),...(result.liaRuntime?{liaRuntime:result.liaRuntime}:{}),...(result.liaProvenance?{liaProvenance:result.liaProvenance}:{}),...(result.worldContext?{worldContext:result.worldContext}:{})};
+   return {jobId:job.id,status:'completed',...(typeof result.model==='string'?{model:result.model}:{}),...(typeof result.modelName==='string'?{modelName:result.modelName}:{}),...(result.liaRuntime?{liaRuntime:result.liaRuntime}:{}),...(result.liaProvenance?{liaProvenance:result.liaProvenance}:{}),...(result.worldContext?{worldContext:result.worldContext}:{}),...(result.residentAction?{residentAction:result.residentAction}:{})};
   });
-  return {conversation:{id:row.id,title:row.title,updatedAt:new Date(row.updated_at).toISOString()},messages:messages.map(message=>({id:message.id,role:message.role,content:message.content,createdAt:new Date(message.created_at).toISOString()})),executionEvents,...(pending?{pendingJob:pending}:{} )};
+  return {conversation:{id:row.id,title:row.title,updatedAt:new Date(row.updated_at).toISOString()},messages:messages.map(message=>({id:message.id,role:message.role,content:message.content,createdAt:new Date(message.created_at).toISOString()})),memories:memories.map(memory=>({messageId:memory.source_message_id,residentId:memory.resident_id,category:memory.category,createdAt:new Date(memory.created_at).toISOString()})),executionEvents,...(pending?{pendingJob:pending}:{} )};
  }
  async function conversationExecutionEvents(userId,id){
   await ownedConversation(userId,id);
@@ -156,7 +213,7 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
    let result=null;
    if(row.status==='completed'&&row.result){try{result=JSON.parse(row.result);}catch{}}
    return {id:row.id,kind:row.kind||'chat',status:row.status,stage:row.stage||null,createdAt:new Date(row.created_at).toISOString(),updatedAt:new Date(row.updated_at).toISOString(),...(typeof result?.model==='string'?{model:result.model}:{}),...(typeof result?.modelName==='string'?{modelName:result.modelName}:{}),
-    checks:Object.freeze({answerStored:typeof result?.answer==='string'&&result.answer.length>0,modelReported:typeof result?.model==='string'?result.model:null}),audit:result?.liaExecutionAudit||null,hypotheses:result?.liaHypotheses||[],transitionJournal:result?.liaTransitionJournal||[],...(result?.worldContext?{worldContext:result.worldContext}:{}),
+    checks:Object.freeze({answerStored:typeof result?.answer==='string'&&result.answer.length>0,modelReported:typeof result?.model==='string'?result.model:null}),audit:result?.liaExecutionAudit||null,hypotheses:result?.liaHypotheses||[],transitionJournal:result?.liaTransitionJournal||[],...(result?.worldContext?{worldContext:result.worldContext}:{}),...(result?.residentAction?{residentAction:result.residentAction}:{}),
     evidence:'cloud_jobs',verifiedExecution:row.status==='completed',hypothesis:null,revision:null};
   })};
  }
@@ -172,6 +229,7 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
   const c=input.capabilities||{},video=c.video||{},capabilities={worlds:true,localRoles:['Arquitecto Qwen','Revisor Qwen'],independentModels:0,video:{ready:video.ready===true,openfieldInstalled:video.openfieldInstalled===true,nativeOpenfieldReady:video.nativeOpenfieldReady===true,provider:'wan21-comfy',downloadedBytes:Number.isSafeInteger(video.downloadedBytes)?Math.max(0,Math.min(100000000000,video.downloadedBytes)):0,totalBytes:Number.isSafeInteger(video.totalBytes)?Math.max(0,Math.min(100000000000,video.totalBytes)):0},gpuMode:['video','training'].includes(c.gpuMode)?c.gpuMode:'chat'};
   capabilities.processTelemetry=sanitizeProcessTelemetry(c.processTelemetry);
   await statement('INSERT INTO cloud_bridge(id,model_name,last_seen,capabilities) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET model_name=excluded.model_name,last_seen=excluded.last_seen,capabilities=excluded.capabilities',input.agentId,modelName||'Qwen local',now(),JSON.stringify(capabilities)).run();
+  try{await observeResidentWorldEvents(capabilities.processTelemetry);}catch{console.error('No se pudo persistir la transición observada del mundo Atlas.');}
   if(input.jobId&&input.leaseToken){
    const row=await one("SELECT status,lease_token,created_at,attempts FROM cloud_jobs WHERE id=?",input.jobId);
    if(!row||row.status!=='running'||row.lease_token!==input.leaseToken)return {ok:true,continue:false};
@@ -244,6 +302,11 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
    value.video={artifactId:input.jobId,url:'/api/cloud/artifacts/'+input.jobId,provider:'Wan 2.1 · ComfyUI local'};
    value.answer='El vídeo generado en la GPU está listo. [Abrir vídeo]('+value.video.url+').';
   }
+  const worldContext=JSON.parse(row.parameters||'{}').worldContext,processId=RESIDENT_ACTION_PROCESS[row.kind];
+  if(worldContext&&processId&&worldContext.processIds.includes(processId)){
+   const outcomeReference=value.creative?.projectId||value.video?.artifactId||input.jobId;
+   value.residentAction={residentId:worldContext.residentId,processId,kind:row.kind,jobId:input.jobId,outcomeReference,status:'completed',reportedAt:new Date(at).toISOString(),outcomeVerified:false};
+  }
   const serialized=JSON.stringify(value);
   await db.batch([
    ...extra,
@@ -279,10 +342,38 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
   }
   return {observed:written};
  }
+ async function observeResidentWorldEvents(telemetry){
+  const age=telemetryAge(telemetry?.at,{now:now()});
+  if(!telemetry||telemetry.connected===false||age===null||age>TELEMETRY_FRESH_MS)return {observed:0};
+  const events=buildResidentWorldEvents(telemetry,{now:now()});
+  const processes=Array.isArray(telemetry?.processes)?telemetry.processes.filter(process=>process&&typeof process.id==='string'&&typeof process.state==='string'):[];
+  if(!processes.length)return {observed:0};
+  const telemetryAt=new Date(telemetry.at).toISOString(),observedAt=now();let written=0;
+  await statement('DELETE FROM world_events WHERE observed_at<?',observedAt-RESIDENT_MEMORY_RETENTION_MS).run();
+  for(const process of processes){
+   const phase=typeof process.phase==='string'?process.phase:null;
+   const previous=await one('SELECT state,phase FROM world_process_state WHERE process_id=?',process.id);
+   const changed=!previous||previous.state!==process.state||(previous.phase||null)!==phase;
+   const statements=[];
+   if(changed){
+    for(const event of events.filter(item=>item.processId===process.id)){
+     const eventKey=[event.residentId,event.processId,previous?.state||'initial',previous?.phase||'none',event.state,event.phase||'none',telemetryAt].join(':');
+     statements.push(statement(`INSERT OR IGNORE INTO world_events(id,process_id,resident_id,previous_state,previous_phase,state,phase,telemetry_at,observed_at,event_key)
+      VALUES(?,?,?,?,?,?,?,?,?,?)`,uuid(),event.processId,event.residentId,previous?.state||null,previous?.phase||null,event.state,event.phase,event.telemetryAt,observedAt,eventKey));
+    }
+   }
+   statements.push(statement(`INSERT INTO world_process_state(process_id,state,phase,telemetry_at,observed_at) VALUES(?,?,?,?,?)
+    ON CONFLICT(process_id) DO UPDATE SET state=excluded.state,phase=excluded.phase,telemetry_at=excluded.telemetry_at,observed_at=excluded.observed_at`,
+    process.id,process.state,phase,telemetryAt,observedAt));
+   const result=await db.batch(statements);
+   written+=result.slice(0,-1).reduce((total,item)=>total+(Number(item?.meta?.changes)||0),0);
+  }
+  return {observed:written};
+ }
  async function residentMemories(residentId){
   if(!isResidentId(residentId))fail('Habitante no válido.',404);
   const rows=await all('SELECT id,process_id,state,phase,text,at,created_at FROM resident_memories WHERE resident_id=? ORDER BY created_at DESC,id LIMIT ?',residentId,RESIDENT_MEMORY_LIMIT);
-  return {residentId,memories:rows.map(row=>({id:row.id,processId:row.process_id,state:row.state,phase:row.phase||null,text:row.text,at:row.at,observedAt:new Date(row.created_at).toISOString()}))};
+  return {residentId,memories:rows.map(row=>({id:row.id,processId:row.process_id,state:row.state,phase:row.phase||null,text:row.text,at:row.at,observedAt:new Date(row.created_at).toISOString()})),worldState:await residentWorldState(residentId)};
  }
- return {enqueue,status,conversations,conversation,conversationExecutionEvents,getJob,cancel,heartbeat,claim,complete,fail:failJob,observeResidentEvents,residentMemories};
+ return {enqueue,status,conversations,conversation,conversationExecutionEvents,getJob,cancel,heartbeat,claim,complete,fail:failJob,observeResidentEvents,observeResidentWorldEvents,residentMemories,saveConversationMemory,deleteConversationMemory};
 }
