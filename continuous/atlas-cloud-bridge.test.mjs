@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createCloudBridge,publicBridgeCapabilities} from './atlas-cloud-bridge.mjs';
+import {classifyLiaChatSources} from './lia-chat-provenance.mjs';
 const token='a'.repeat(64),siteUrl='https://atlas.example/';
 
 test('self-review enqueues a real coordinator action and publishes only measured public counters',async()=>{
@@ -39,6 +40,24 @@ test('outbound bridge gives cloud only safe result and forces local shared priva
  const local=requests.find(item=>item.url.endsWith('/chat/message'));
  assert.equal(JSON.parse(local.options.body).sharedSession,true);assert.equal(local.options.headers.Authorization,undefined);
  assert.equal(requests.find(item=>item.url.startsWith(siteUrl)).options.redirect,'error');
+});
+test('bridge sends bounded shared provenance without source contents or private metadata',async()=>{
+ const actions=[];
+ const provenance=classifyLiaChatSources({sources:[{url:'https://example.org/a'}],webRead:true,webSourceUrls:['https://example.org/a'],sharedSession:true});
+ const request=async(url,options={})=>{
+  if(url.endsWith('/chat/health'))return Response.json({ready:true});
+  if(url.endsWith('/chat/'))return new Response('<meta name="atlas-token" content="bb">');
+  if(url.endsWith('/chat/message'))return Response.json({answer:'Hola',model:'atlas-local',liaProvenance:{...provenance,secret:'never-upload',items:provenance.items.map(item=>({...item,url:'https://private.example'}))}});
+  if(url===siteUrl+'api/cloud/bridge'){
+   const input=JSON.parse(options.body);actions.push(input);
+   return Response.json(input.action==='claim'?{job:{id:'job-1',leaseToken:'lease',messages:[{role:'user',content:'Hola'}]}}:{ok:true});
+  }
+  return Response.json({});
+ };
+ assert.equal((await createCloudBridge({siteUrl,token,request}).tick()).status,'completed');
+ const sent=actions.find(item=>item.action==='complete').result.liaProvenance;
+ assert.deepEqual(sent,provenance);
+ assert.doesNotMatch(JSON.stringify(sent),/private\.example|never-upload/);
 });
 test('offline PC never claims jobs or advertises a model as online',async()=>{
  let cloudCalls=0;const request=async url=>{if(url.startsWith(siteUrl))cloudCalls++;return {ok:true,json:async()=>({ready:false})};};

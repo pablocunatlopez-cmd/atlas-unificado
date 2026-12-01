@@ -6,6 +6,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createCloudQueue} from './queue.mjs';
 import {RESIDENT_MEMORY_RETENTION_MS} from '../core/resident-memory.mjs';
+import {classifyLiaChatSources} from '../../../continuous/lia-chat-provenance.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 function fixture(t,options={}){
  const sqlite=new DatabaseSync(':memory:');t.after(()=>sqlite.close());
@@ -85,6 +86,21 @@ test('reopening a conversation restores stored runtime metadata for all its answ
  assert.ok(!JSON.stringify(restored).includes(otherJob.id));
  await assert.rejects(queue.conversation('other',conversationId),error=>error.status===404);
  await assert.rejects(queue.conversation('owner',other.conversationId),error=>error.status===404);
+});
+test('shared provenance survives completion and restoration without claiming verification or exposing source data',async t=>{
+ const {queue}=fixture(t),accepted=await queue.enqueue('owner',next());
+ const {job}=await queue.claim(bridge);
+ const provenance=classifyLiaChatSources({sources:[{url:'https://example.org/a'}],webRead:true,webSourceUrls:['https://example.org/a'],sharedSession:true});
+ await assert.rejects(queue.complete({jobId:job.id,leaseToken:job.leaseToken,result:{...result,liaProvenance:{...provenance,truthVerified:true}}}),/procedencia/i);
+ assert.equal((await queue.getJob('owner',job.id)).status,'running');
+ await queue.complete({jobId:job.id,leaseToken:job.leaseToken,result:{...result,liaProvenance:{...provenance,secret:'never-upload'}}});
+ const saved=await queue.getJob('owner',job.id);
+ const restored=await queue.conversation('owner',accepted.conversationId);
+ assert.deepEqual(saved.result.liaProvenance,provenance);
+ assert.deepEqual(restored.executionEvents[0].liaProvenance,provenance);
+ assert.equal(restored.executionEvents[0].liaProvenance.truthVerified,false);
+ assert.doesNotMatch(JSON.stringify(restored),/never-upload|example\.org/);
+ await assert.rejects(queue.conversation('other',accepted.conversationId),error=>error.status===404);
 });
 test('autonomous resident observations are idempotent, attributed and closed to known stations',async t=>{
  const {queue,sqlite,advance,now}=fixture(t);
