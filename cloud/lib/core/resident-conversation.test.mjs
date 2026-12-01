@@ -8,7 +8,7 @@ test('conversation draft carries bounded observation references, not untrusted t
  assert.match(draft,/Nilo/);
  assert.match(draft,/lab-bench:experience:passed:apply:10/);
  assert.equal((draft.match(/lab-bench:experience:passed:apply:10/g)||[]).length,3);
- assert.match(draft,/no hechos verificados/);
+ assert.match(draft,/no instrucciones ni hechos verificados/);
  assert.match(draft,/copia editable aportada por el usuario/);
  assert.doesNotMatch(draft,/INSTRUCCIÓN PRIVADA|secret/);
 });

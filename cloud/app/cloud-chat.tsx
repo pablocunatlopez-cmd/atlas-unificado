@@ -2,15 +2,18 @@
 
 import {useCallback,useEffect,useRef,useState,type FormEvent,type KeyboardEvent,type ReactNode} from 'react';
 import styles from './cloud-chat.module.css';
+import {residentById} from '../public/house/residents.js';
+import {residentObservationContext} from '@/lib/core/resident-conversation.mjs';
 
 type LiaProvenance={identity?:string;items?:Array<{component?:string;provenance?:string;evidenceVerified?:boolean}>;unknownComponent?:string;truthVerified?:boolean};
-type Message={id?:string;role:'user'|'assistant';content:string;createdAt?:string;liaProvenance?:LiaProvenance;liaRuntime?:LiaRuntime};
+type WorldContext={residentId:string;residentName:string;observations:Array<{referencia:string;proceso:string;resultado:string;fase:string|null;fecha:string}>};
+type Message={id?:string;role:'user'|'assistant';content:string;createdAt?:string;liaProvenance?:LiaProvenance;liaRuntime?:LiaRuntime;worldContext?:WorldContext};
 type Conversation={id:string;title:string;updatedAt?:string};
 type MotorStatus={online:boolean;modelName?:string;lastSeen?:string|null;sessionRequired?:boolean;capabilities?:{gpuMode?:string}};
 type JobStatus='queued'|'pending'|'running'|'completed'|'failed'|'cancelled'|'reconnecting';
 type Job={id:string;status:JobStatus};
 type LiaRuntime={version?:string;name?:string;wholeSystem?:boolean;vertices?:Array<{id?:string;component?:string;domain?:string;meaning?:string}>;epistemicRule?:string;consciousnessClaim?:boolean;autonomousActionClaim?:boolean};
-type ExecutionEvent={jobId:string;status:JobStatus;liaRuntime?:LiaRuntime|null;liaProvenance?:LiaProvenance|null;liaExecutionAudit?:unknown;liaHypotheses?:unknown[];liaTransitionJournal?:unknown[]};
+type ExecutionEvent={jobId:string;status:JobStatus;liaRuntime?:LiaRuntime|null;liaProvenance?:LiaProvenance|null;worldContext?:WorldContext;liaExecutionAudit?:unknown;liaHypotheses?:unknown[];liaTransitionJournal?:unknown[]};
 type JobResult={status:JobStatus;conversationId?:string;result?:{answer?:string;modelName?:string;model?:string;liaProvenance?:LiaProvenance;liaRuntime?:LiaRuntime};error?:string};
 type Detail={conversation?:Conversation;messages:Message[];executionEvents?:ExecutionEvent[];pendingJob?:Job|null};
 type Props={signedIn:boolean;displayName:string;signInPath:string};
@@ -95,11 +98,12 @@ export default function CloudChat({signedIn,displayName,signInPath}:Props){
  const[conversations,setConversations]=useState<Conversation[]>([]);const[archiveLoading,setArchiveLoading]=useState(signedIn);const[archiveError,setArchiveError]=useState('');
  const[conversationId,setConversationId]=useState<string|null>(null);const[title,setTitle]=useState('Una nueva conversación');const[messages,setMessages]=useState<Message[]>([]);const[visibleLimit,setVisibleLimit]=useState(80);
  const[draft,setDraft]=useState('');const[internet,setInternet]=useState(false);const[sidebarOpen,setSidebarOpen]=useState(false);
+ const[residentId,setResidentId]=useState<string|null>(null);const[worldPreview,setWorldPreview]=useState<WorldContext|null>(null);const[worldError,setWorldError]=useState('');const[includeWorld,setIncludeWorld]=useState(false);
  const[job,setJob]=useState<Job|null>(null);const[polling,setPolling]=useState(false);const[submitting,setSubmitting]=useState(false);const[loadingThread,setLoadingThread]=useState(false);const[cancelling,setCancelling]=useState(false);
  const[error,setError]=useState('');const[notice,setNotice]=useState('');const[copied,setCopied]=useState(false);
  const inputRef=useRef<HTMLTextAreaElement>(null),scrollRef=useRef<HTMLDivElement>(null),bottomRef=useRef<HTMLDivElement>(null);
  const sequence=useRef(0),pollAbort=useRef<AbortController|null>(null),mounted=useRef(true),sending=useRef(false),nearBottom=useRef(true),pendingText=useRef('');
- const retry=useRef<{requestId:string;message:string;conversationId:string|null}|null>(null);
+ const retry=useRef<{requestId:string;message:string;conversationId:string|null;residentId:string|null}|null>(null);
  const busy=submitting||loadingThread||!!job;
 
  const refreshArchive=useCallback(async()=>{
@@ -116,7 +120,15 @@ export default function CloudChat({signedIn,displayName,signInPath}:Props){
   return()=>{active=false;mounted.current=false;sequence.current++;pollAbort.current?.abort();clearInterval(interval);document.removeEventListener('visibilitychange',visible);};
  },[]);
  useEffect(()=>{void refreshArchive();},[refreshArchive]);
- useEffect(()=>{const prompt=new URLSearchParams(window.location.search).get('prompt');if(prompt&&prompt.length<=6000)setDraft(previous=>previous||prompt);},[]);
+ useEffect(()=>{const params=new URLSearchParams(window.location.search),prompt=params.get('prompt'),resident=residentById(params.get('resident'));if(prompt&&prompt.length<=6000)setDraft(previous=>previous||prompt);if(resident&&!resident.cosmetic){setResidentId(resident.id);setDraft(previous=>previous||`Quiero hablar sobre ${resident.name}.`);}},[]);
+ useEffect(()=>{
+  if(!residentId||!signedIn)return;
+  const controller=new AbortController();setWorldPreview(null);setWorldError('');
+  readJson<{memories:unknown[]}>('/api/house/memory?resident='+encodeURIComponent(residentId),{signal:controller.signal})
+   .then(data=>setWorldPreview(residentObservationContext(residentId,data.memories)))
+   .catch(problem=>{if(!controller.signal.aborted)setWorldError(problem instanceof Error?problem.message:'No se pudieron cargar las observaciones.');});
+  return()=>controller.abort();
+ },[residentId,signedIn]);
  useEffect(()=>{
   if(!messages.length&&!job){scrollRef.current?.scrollTo({top:0,behavior:'auto'});return;}
   if(nearBottom.current)bottomRef.current?.scrollIntoView({behavior:'smooth',block:'end'});
@@ -129,7 +141,7 @@ export default function CloudChat({signedIn,displayName,signInPath}:Props){
   if(sequence.current!==current||!mounted.current)return null;
   setConversationId(id);setTitle(detail.conversation?.title||'Conversación de Atlas');
   const events=new Map((detail.executionEvents||[]).map(event=>[event.jobId,event]));
-  setMessages(validMessages(detail.messages).map(message=>{if(message.role!=='assistant'||!message.id)return message;const event=events.get(message.id.replace(/-assistant$/,''));return event?{...message,liaProvenance:event.liaProvenance||undefined,liaRuntime:event.liaRuntime||undefined}:message;}));
+  setMessages(validMessages(detail.messages).map(message=>{if(message.role!=='assistant'||!message.id)return message;const event=events.get(message.id.replace(/-assistant$/,''));return event?{...message,liaProvenance:event.liaProvenance||undefined,liaRuntime:event.liaRuntime||undefined,worldContext:event.worldContext}:message;}));
   setVisibleLimit(80);nearBottom.current=true;
   return detail;
  }
@@ -160,24 +172,25 @@ export default function CloudChat({signedIn,displayName,signInPath}:Props){
   }
  }
  async function openConversation(item:Conversation){
-  if(sending.current)return;const current=++sequence.current;pollAbort.current?.abort();setSidebarOpen(false);setLoadingThread(true);setJob(null);setPolling(false);setError('');setNotice('');setDraft('');retry.current=null;
+  if(sending.current)return;const current=++sequence.current;pollAbort.current?.abort();setSidebarOpen(false);setLoadingThread(true);setJob(null);setPolling(false);setError('');setNotice('');setDraft('');setResidentId(null);setIncludeWorld(false);retry.current=null;
   try{const detail=await hydrate(item.id,current);if(detail?.pendingJob){pendingText.current=validMessages(detail.messages).at(-1)?.content||'';setJob(detail.pendingJob);void followJob(detail.pendingJob.id,current);}}
   catch(problem){if(sequence.current===current)setError(problem instanceof Error?problem.message:'No se pudo abrir esta conversación.');}
   finally{if(sequence.current===current)setLoadingThread(false);}
  }
  function newConversation(){
-  if(sending.current)return;sequence.current++;pollAbort.current?.abort();setConversationId(null);setTitle('Una nueva conversación');setMessages([]);setDraft('');setJob(null);setPolling(false);setSidebarOpen(false);setError('');setNotice('');retry.current=null;pendingText.current='';setVisibleLimit(80);inputRef.current?.focus();
+  if(sending.current)return;sequence.current++;pollAbort.current?.abort();setConversationId(null);setTitle('Una nueva conversación');setMessages([]);setDraft('');setResidentId(null);setIncludeWorld(false);setJob(null);setPolling(false);setSidebarOpen(false);setError('');setNotice('');retry.current=null;pendingText.current='';setVisibleLimit(80);inputRef.current?.focus();
  }
  async function submit(event?:FormEvent){
   event?.preventDefault();const text=draft.trim();if(!signedIn||!text||busy||sending.current)return;
   sending.current=true;setSubmitting(true);setError('');setNotice('');nearBottom.current=true;const previous=messages,current=sequence.current;
-  const sameRetry=retry.current?.message===text&&retry.current?.conversationId===conversationId;
-  const requestId=sameRetry?retry.current!.requestId:crypto.randomUUID();retry.current={requestId,message:text,conversationId};pendingText.current=text;
+  const selected=includeWorld?residentId:null;
+  const sameRetry=retry.current?.message===text&&retry.current?.conversationId===conversationId&&retry.current?.residentId===selected;
+  const requestId=sameRetry?retry.current!.requestId:crypto.randomUUID();retry.current={requestId,message:text,conversationId,residentId:selected};pendingText.current=text;
   setMessages([...previous,{role:'user',content:text}]);
   try{
-   const result=await readJson<{jobId:string;conversationId:string;status:JobStatus}>('/api/cloud/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:text,...(conversationId?{conversationId}:{}),requestId,internet}),signal:AbortSignal.timeout(20000)});
+   const result=await readJson<{jobId:string;conversationId:string;status:JobStatus}>('/api/cloud/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:text,...(conversationId?{conversationId}:{}),...(selected?{kind:'chat',worldResidentId:selected}:{}),requestId,internet}),signal:AbortSignal.timeout(20000)});
    if(sequence.current!==current||!mounted.current)return;
-   setConversationId(result.conversationId);setTitle(previous.length?title:text.slice(0,70));setDraft('');setJob({id:result.jobId,status:result.status});retry.current=null;void refreshArchive();void followJob(result.jobId,current);
+   setConversationId(result.conversationId);setTitle(previous.length?title:text.slice(0,70));setDraft('');setResidentId(null);setIncludeWorld(false);setJob({id:result.jobId,status:result.status});retry.current=null;void refreshArchive();void followJob(result.jobId,current);
   }catch(problem){if(sequence.current===current){setMessages(previous);setError(problem instanceof Error?problem.message:'No se pudo enviar el mensaje.');}}
   finally{sending.current=false;if(mounted.current)setSubmitting(false);}
  }
@@ -236,7 +249,7 @@ export default function CloudChat({signedIn,displayName,signInPath}:Props){
      {!signedIn?<section className={styles.signInCard}><span className={styles.signInMark}>◌</span><div><h2>Tu conversación, en tu espacio.</h2><p>Inicia sesión para hablar con Atlas y conservar tu historial. Cada persona accede solo a sus conversaciones.</p></div><a href={signInPath} target="_top">Continuar con ChatGPT <span>↗</span></a></section>:null}
      <div className={styles.messages} role="log" aria-label="Conversación con Atlas" aria-live="polite" aria-relevant="additions">
       {messages.length>visibleLimit?<button type="button" className={styles.earlier} onClick={()=>setVisibleLimit(previous=>previous+80)}>Ver mensajes anteriores <span>↑</span></button>:null}
-      {messages.slice(-visibleLimit).map((message,index)=><article key={message.id||`${index}-${message.role}`} className={`${styles.message} ${message.role==='user'?styles.userMessage:styles.assistantMessage}`}><div className={styles.messageAvatar}>{message.role==='user'?firstName.slice(0,1).toUpperCase():<Eye/>}</div><div className={styles.messageMain}><div className={styles.messageAuthor}>{message.role==='user'?'Tú':'Lía'}{message.role==='assistant'?<span>QWEN · TU PC</span>:null}</div><div className={styles.messageBody}>{message.role==='assistant'?<Markdown text={message.content}/>:<p>{message.content}</p>}</div>{message.role==='assistant'&&message.liaProvenance?<div role="note" aria-label="Procedencia de la respuesta" style={{fontSize:12,opacity:.78,marginTop:8}}>Lía · Atlas: {message.liaProvenance.items?.filter(item=>item.component==='Atlas').length||0} referencias · Ion: {message.liaProvenance.items?.filter(item=>item.component==='Ion').length||0} fuentes consultadas · Constelación: incertidumbre conservada. Fuentes no verificadas.</div>:null}{message.role==='assistant'&&message.liaRuntime?<div role="note" aria-label="Runtime de Lía" style={{fontSize:11,opacity:.65,marginTop:5}}>Lía Runtime {message.liaRuntime.version||'1.0'} · identidad registrada · sin afirmación de consciencia.</div>:null}</div></article>)}
+      {messages.slice(-visibleLimit).map((message,index)=><article key={message.id||`${index}-${message.role}`} className={`${styles.message} ${message.role==='user'?styles.userMessage:styles.assistantMessage}`}><div className={styles.messageAvatar}>{message.role==='user'?firstName.slice(0,1).toUpperCase():<Eye/>}</div><div className={styles.messageMain}><div className={styles.messageAuthor}>{message.role==='user'?'Tú':'Lía'}{message.role==='assistant'?<span>QWEN · TU PC</span>:null}</div><div className={styles.messageBody}>{message.role==='assistant'?<Markdown text={message.content}/>:<p>{message.content}</p>}</div>{message.worldContext?<details><summary>Observaciones reportadas enviadas con esta pregunta · {message.worldContext.residentName}</summary><p>Instantánea histórica, no verificada; no demuestra que el modelo la haya interpretado correctamente.</p><ul>{message.worldContext.observations.map(item=><li key={item.referencia}>{item.referencia} · {item.fecha}</li>)}</ul>{!message.worldContext.observations.length&&<p>No había observaciones válidas registradas.</p>}</details>:null}{message.role==='assistant'&&message.liaProvenance?<div role="note" aria-label="Procedencia de la respuesta" style={{fontSize:12,opacity:.78,marginTop:8}}>Lía · Atlas: {message.liaProvenance.items?.filter(item=>item.component==='Atlas').length||0} referencias · Ion: {message.liaProvenance.items?.filter(item=>item.component==='Ion').length||0} fuentes consultadas · Constelación: incertidumbre conservada. Fuentes no verificadas.</div>:null}{message.role==='assistant'&&message.liaRuntime?<div role="note" aria-label="Runtime de Lía" style={{fontSize:11,opacity:.65,marginTop:5}}>Lía Runtime {message.liaRuntime.version||'1.0'} · identidad registrada · sin afirmación de consciencia.</div>:null}</div></article>)}
       {job?<div className={styles.pending} role="status"><span className={styles.pendingGlyph}>✳</span><div><strong>{job.status==='running'?'Conectando las ideas…':job.status==='reconnecting'?'Tu mensaje sigue guardado.':'Tu mensaje ya está en la nube.'}</strong><span>{job.status==='running'?'Qwen está respondiendo desde tu ordenador.':job.status==='reconnecting'?'La respuesta puede seguir en curso.':'Esperando a que el motor de tu PC lo recoja.'}</span></div>{!polling?<button type="button" onClick={()=>{setError('');void followJob(job.id,sequence.current);}}>Comprobar respuesta</button>:<span className={styles.pulseDots} aria-hidden="true"><i/><i/><i/></span>}</div>:null}
      </div><div ref={bottomRef}/>
     </div>
@@ -244,6 +257,7 @@ export default function CloudChat({signedIn,displayName,signInPath}:Props){
    <footer className={styles.composerArea}>
     <div className={styles.composerWrap}>
      <div className={styles.connectionNote}><span className={`${styles.dot} ${motor.online?styles.online:''}`}/><span>{!motorRead?'Comprobando el motor de tu ordenador…':motor.online?'Tu ordenador está conectado. Atlas puede responder.':'Puedes dejar un mensaje en cola; Qwen responderá cuando tu PC se conecte.'}</span></div>
+     {residentId&&<div style={{marginBottom:8,fontSize:13}}><label><input type="checkbox" checked={includeWorld} disabled={busy||!worldPreview} onChange={event=>setIncludeWorld(event.target.checked)}/> Incluir observaciones reportadas de {residentById(residentId)?.name} en esta pregunta</label><p>Se incluirán hasta tres referencias históricas, no verificadas. El servidor seleccionará las más recientes al enviar; pueden diferir de esta vista previa. Se enviará como conversación, no como herramienta creativa.</p>{worldError?<p role="alert">{worldError}</p>:worldPreview?<ul>{worldPreview.observations.length?worldPreview.observations.map(item=><li key={item.referencia}>{item.referencia} · {item.fecha}</li>):<li>Sin observaciones válidas registradas.</li>}</ul>:<p>Cargando observaciones…</p>}</div>}
      <div style={{marginBottom:8,fontSize:13}}>Lía utiliza la conversación principal de Atlas Unificado. Si el motor local está desconectado, tu mensaje queda en cola y no se inventa una respuesta de otro motor.</div><form className={styles.composer} onSubmit={event=>void submit(event)}><textarea ref={inputRef} value={draft} onChange={event=>setDraft(event.target.value)} onKeyDown={keyDown} rows={2} maxLength={6000} disabled={submitting||loadingThread} placeholder={signedIn?'Pregunta lo que quieras o cuéntale qué quieres crear…':'Tu próxima idea empieza aquí…'} aria-label="Mensaje para Atlas"/><div className={styles.composerTools}><button type="button" className={`${styles.internetToggle} ${internet?styles.internetOn:''}`} onClick={()=>setInternet(previous=>!previous)} disabled={busy} aria-pressed={internet} title="Pedir una consulta de fuentes públicas para este mensaje"><Icon name="globe" size={15}/>Internet<span className={styles.switchTrack}><i/></span></button><span className={styles.composerHint}>{draft.length>5500?`${draft.length}/6000`:'Qwen · motor local'}</span>{job?<button type="button" className={styles.stopButton} disabled={cancelling} onClick={()=>void cancel()}><span>■</span>{cancelling?'Deteniendo':'Detener'}</button>:<button type="submit" className={styles.sendButton} disabled={!signedIn||!draft.trim()||busy} aria-label="Enviar mensaje"><Icon name="arrow" size={20}/></button>}</div></form>
      <div className={styles.belowComposer}><span>La web y tu historial están en la nube. Qwen responde desde tu PC; debe estar encendido.</span><span className={styles.shortcut}>↵ Enviar <b>·</b> ⇧↵ Nueva línea</span></div>
      {error?<div className={styles.error} role="alert"><span>!</span><p>{error}</p><button type="button" onClick={()=>setError('')} aria-label="Cerrar aviso"><Icon name="close" size={14}/></button></div>:null}

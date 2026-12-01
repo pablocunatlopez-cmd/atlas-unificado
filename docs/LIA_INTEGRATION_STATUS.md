@@ -26,21 +26,23 @@ la disponibilidad del puente ni una respuesta real del modelo local.
   relaciona puestos existentes con procesos. `resident-memory.mjs` produce
   observaciones acotadas de resultados reportados y la cola las conserva. No
   son pensamientos, recuerdos personales ni verificación independiente.
-- Al seleccionar un puesto, el usuario puede preparar un borrador de chat
-  con hasta tres referencias de observaciones registradas. El borrador es
-  editable y solo se envía al confirmarlo; la conversación lo conserva
-  como mensaje del usuario. La referencia y sus datos públicos se incluyen en
-  la URL del borrador y, por tanto, pueden quedar en el historial del navegador.
-  No se incorpora texto arbitrario de la telemetría ni se afirma verificación.
+- Desde un puesto, el usuario puede abrir un borrador editable y optar por
+  incluir observaciones en una pregunta de chat. Al enviarla, el servidor
+  captura hasta tres referencias históricas acotadas y las guarda con el
+  trabajo; el puente las recibe junto con la pregunta. La vista previa puede
+  cambiar antes del envío. La instantánea del trabajo completado se recupera
+  al reabrir la conversación. Solo el identificador público del puesto pasa
+  en la URL. No se transmite texto arbitrario ni se afirma verificación.
 
 ## Parcial o desconectado
 
 - `lia-runtime.mjs` aporta **metadatos de identidad**, no un coordinador común
   que procese el estado de la casa, memoria, herramientas y eventos.
-- La casa no envía automáticamente observaciones al chat: la vía disponible
-  depende de que el usuario prepare, revise y envíe el borrador. El historial
-  se entrega de forma acotada al puente, pero no equivale a memoria semántica
-  verificada ni acredita que el modelo haya interpretado correctamente datos.
+- La casa no envía automáticamente observaciones al chat: cada inclusión
+  requiere selección explícita. Las instantáneas de turnos anteriores se
+  restauran en la interfaz, pero no se incorporan automáticamente a nuevos
+  turnos. El historial acotado no equivale a memoria semántica verificada ni
+  acredita que el modelo haya interpretado correctamente los datos.
 - La memoria de habitantes se basa en telemetría compartida del coordinador,
   no en acciones autónomas de personajes ni en memoria por conversación.
   `lia-inner-world.tsx` es una visualización CSS, no un sensor del mundo 3D.
@@ -55,9 +57,9 @@ la disponibilidad del puente ni una respuesta real del modelo local.
 Usuario → chat cloud → autenticación y cola D1 → puente HTTPS saliente →
 `/chat/message` local → resultado y procedencia acotada → trabajo D1 →
 restauración del chat. En paralelo, casa → telemetría reportada →
-observaciones de residentes → D1 → vista de residente → borrador editable →
-mensaje del usuario y contexto de la conversación, solo si el usuario lo envía.
-El modelo recibe una copia aportada por el usuario, no una prueba autenticada.
+observaciones de residentes → D1 → selección opcional → instantánea D1 del
+trabajo → puente, solo si el usuario lo solicita. Es telemetría reportada,
+no una prueba independiente ni una garantía de que el modelo la interprete.
 
 ## Riesgos y no verificado
 

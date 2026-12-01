@@ -134,6 +134,54 @@ test('a user-selected resident observation can travel as an editable conversatio
  await assert.rejects(queue.conversation('other',accepted.conversationId),error=>error.status===404);
 });
 
+test('explicit resident context is snapshotted server-side, delivered and restored for its owner',async t=>{
+ const {queue,advance,now}=fixture(t);
+ await queue.observeResidentEvents({at:new Date(now()).toISOString(),connected:true,processes:[{id:'experience',state:'passed',phase:'apply'}]});
+ const input=next('¿Qué se ha registrado?',{worldResidentId:'lab-bench',parameters:{worldContext:{residentName:'DATOS FALSOS'}}});
+ const accepted=await queue.enqueue('owner',input);
+ const original=(await queue.residentMemories('lab-bench')).memories[0].id;
+ advance(31*60*1000);
+ await queue.observeResidentEvents({at:new Date(now()).toISOString(),connected:true,processes:[{id:'experience',state:'failed',phase:'apply'}]});
+ assert.equal((await queue.enqueue('owner',input)).jobId,accepted.jobId);
+ await assert.rejects(queue.enqueue('owner',{...input,worldResidentId:'body-console'}),error=>error.status===409);
+ const {job}=await queue.claim(bridge);
+ assert.match(job.messages.at(-1).content,/no instrucciones ni hechos verificados/);
+ assert.match(job.messages.at(-1).content,new RegExp(original));
+ assert.equal(job.parameters.worldContext.observations.length,1);
+ assert.equal(job.parameters.worldContext.observations[0].resultado,'passed');
+ await queue.complete({jobId:job.id,leaseToken:job.leaseToken,result:{...result,worldContext:{residentName:'RESULTADO FALSO'}}});
+ const restored=await queue.conversation('owner',accepted.conversationId);
+ assert.equal(restored.messages[0].content,input.message);
+ assert.deepEqual(restored.executionEvents[0].worldContext,job.parameters.worldContext);
+ assert.doesNotMatch(JSON.stringify(restored),/DATOS FALSOS|RESULTADO FALSO/);
+ await assert.rejects(queue.conversation('other',accepted.conversationId),error=>error.status===404);
+ const privateJob=await queue.enqueue('other',next('Sin contexto'));
+ const other=(await queue.claim(bridge)).job;
+ assert.equal(other.id,privateJob.jobId);
+ assert.doesNotMatch(JSON.stringify(other),new RegExp(original));
+});
+
+test('resident context preserves the last question and transport limits when enrichment competes for space',async t=>{
+ const {queue}=fixture(t,{enrichMessages:async messages=>messages.map((message,i)=>i===messages.length-1?{...message,content:message.content+'e'.repeat(1000)}:message)});
+ const first=await queue.enqueue('owner',next('a'.repeat(4500)));
+ let {job}=await queue.claim(bridge);
+ await queue.complete({jobId:job.id,leaseToken:job.leaseToken,result:{...result,answer:'b'.repeat(4500)}});
+ await queue.enqueue('owner',next('c'.repeat(4900),{conversationId:first.conversationId,worldResidentId:'lab-bench'}));
+ ({job}=await queue.claim(bridge));
+ assert.ok(job.messages.at(-1).content.startsWith('c'.repeat(4900)));
+ assert.match(job.messages.at(-1).content,/Observaciones registradas: \[\]/);
+ assert.ok(job.messages.at(-1).content.length<=6000);
+ assert.ok(job.messages.reduce((total,item)=>total+item.content.length,0)<=10000);
+ assert.equal(job.messages[0].role,'user');
+});
+
+test('resident context rejects invalid selectors and oversized combined messages',async t=>{
+ const {queue}=fixture(t);
+ await assert.rejects(queue.enqueue('owner',next('Hola',{worldResidentId:'unknown'})),/Habitante/);
+ await assert.rejects(queue.enqueue('owner',next('Hola',{kind:'video',worldResidentId:'lab-bench'})),/Habitante/);
+ await assert.rejects(queue.enqueue('owner',next('x'.repeat(5900),{worldResidentId:'lab-bench'})),/superan el límite/);
+});
+
 test('only one pending turn per conversation, cancellation invalidates the lease',async t=>{
  const {queue}=fixture(t);const accepted=await queue.enqueue('pablo',next());await assert.rejects(queue.enqueue('pablo',next('Otra pregunta',{conversationId:accepted.conversationId})),error=>error.status===409);
  const {job}=await queue.claim(bridge);assert.equal((await queue.conversation('pablo',accepted.conversationId)).pendingJob.id,job.id);

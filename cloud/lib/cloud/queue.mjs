@@ -5,6 +5,7 @@ import {attachLiaRuntime} from '../core/lia-runtime.mjs';
 import {validateCreativePlan} from '../creative/plan.mjs';
 import {sanitizeProcessTelemetry} from '../core/process-telemetry.mjs';
 import {RESIDENT_MEMORY_LIMIT,RESIDENT_MEMORY_RETENTION_MS,buildResidentMemoryEvents,isResidentId} from '../core/resident-memory.mjs';
+import {residentObservationContext,formatResidentObservationContext} from '../core/resident-conversation.mjs';
 export class CloudQueueError extends Error {
  constructor(message,status=400){super(message);this.status=status;}
 }
@@ -73,12 +74,21 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
   if(!validId(input.requestId))fail('El identificador de la solicitud no es válido.');
   if(input.conversationId!==undefined&&!validId(input.conversationId))fail('El identificador de la conversación no es válido.');
   const kind=input.kind??'chat';if(!['chat','world','game','video','lor','review'].includes(kind))fail('Herramienta no disponible.');
-  const parameters=kind==='video'?{frames:input.parameters?.frames??17,steps:input.parameters?.steps??5,fps:8,width:480,height:272}:{};
+  const residentId=input.worldResidentId;
+  if(residentId!==undefined&&(kind!=='chat'||!isResidentId(residentId)))fail('Habitante no válido para esta conversación.');
+  let parameters=kind==='video'?{frames:input.parameters?.frames??17,steps:input.parameters?.steps??5,fps:8,width:480,height:272}:{};
   if(kind==='video'&&(![17,33,49,65,81].includes(parameters.frames)||!Number.isInteger(parameters.steps)||parameters.steps<5||parameters.steps>30))fail('La duración o los pasos de vídeo exceden los límites.');
-  const serializedParameters=JSON.stringify(parameters);
   const message=input.message.trim(),id=await jobId(userId,input.requestId),at=now();
+  const sameParameters=row=>kind==='chat'?((JSON.parse(row.parameters||'{}').worldContext?.residentId??undefined)===residentId):row.parameters===JSON.stringify(parameters);
   const previous=await one('SELECT * FROM cloud_jobs WHERE id=? AND user_id=?',id,userId);
-  if(previous){if(previous.question!==message||previous.kind!==kind||previous.parameters!==serializedParameters||(input.conversationId&&input.conversationId!==previous.conversation_id))fail('Ese identificador ya pertenece a otra solicitud.',409);return {jobId:id,conversationId:previous.conversation_id,status:previous.status};}
+  if(previous){if(previous.question!==message||previous.kind!==kind||!sameParameters(previous)||(input.conversationId&&input.conversationId!==previous.conversation_id))fail('Ese identificador ya pertenece a otra solicitud.',409);return {jobId:id,conversationId:previous.conversation_id,status:previous.status};}
+  if(residentId!==undefined){
+   const memory=await residentMemories(residentId);
+   const worldContext=residentObservationContext(residentId,memory.memories);
+   if(message.length+2+formatResidentObservationContext(worldContext).length>6000)fail('El mensaje y el contexto de la casa superan el límite.');
+   parameters={worldContext};
+  }
+  const serializedParameters=JSON.stringify(parameters);
   const conversationId=input.conversationId||uuid();
   if(input.conversationId)await ownedConversation(userId,conversationId);
   else{
@@ -99,13 +109,13 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
     SELECT ?,?,'user',?,? WHERE EXISTS(SELECT 1 FROM cloud_jobs WHERE id=? AND user_id=?)`,id+'-user',conversationId,message,at,id,userId),
    statement('UPDATE cloud_conversations SET updated_at=? WHERE id=? AND user_id=? AND EXISTS(SELECT 1 FROM cloud_jobs WHERE id=?)',at,conversationId,userId,id),
   ]);
-  const saved=await one('SELECT id,status,question,conversation_id FROM cloud_jobs WHERE id=? AND user_id=?',id,userId);
+  const saved=await one('SELECT id,status,question,conversation_id,kind,parameters FROM cloud_jobs WHERE id=? AND user_id=?',id,userId);
   if(!saved){
    const running=await one(`SELECT id FROM cloud_jobs WHERE conversation_id=? AND status IN ${active} LIMIT 1`,conversationId);
    if(running)fail('Esta conversación ya tiene una respuesta pendiente.',409);
    fail('Se alcanzó el límite de solicitudes. Prueba más tarde.',429);
   }
-  if(saved.question!==message||saved.conversation_id!==conversationId)fail('Ese identificador ya pertenece a otra solicitud.',409);
+  if(saved.question!==message||saved.conversation_id!==conversationId||saved.kind!==kind||!sameParameters(saved))fail('Ese identificador ya pertenece a otra solicitud.',409);
   return {jobId:id,conversationId,status:saved.status};
  }
  async function status(){
@@ -127,7 +137,7 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
    ORDER BY m.rowid LIMIT ?`,id,userId,MAX_MESSAGES);
   const executionEvents=completed.map(job=>{
    const result=JSON.parse(job.result);
-   return {jobId:job.id,status:'completed',...(result.liaRuntime?{liaRuntime:result.liaRuntime}:{}),...(result.liaProvenance?{liaProvenance:result.liaProvenance}:{})};
+   return {jobId:job.id,status:'completed',...(result.liaRuntime?{liaRuntime:result.liaRuntime}:{}),...(result.liaProvenance?{liaProvenance:result.liaProvenance}:{}),...(result.worldContext?{worldContext:result.worldContext}:{})};
   });
   return {conversation:{id:row.id,title:row.title,updatedAt:new Date(row.updated_at).toISOString()},messages:messages.map(message=>({id:message.id,role:message.role,content:message.content,createdAt:new Date(message.created_at).toISOString()})),executionEvents,...(pending?{pendingJob:pending}:{} )};
  }
@@ -173,10 +183,18 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
   if(!row)return {job:null};
   const messages=await all('SELECT role,content FROM cloud_messages WHERE conversation_id=? ORDER BY rowid DESC LIMIT 15',row.conversation_id);
   let transport=contextWindow(messages);
+  const original=structuredClone(transport),parameters=JSON.parse(row.parameters||'{}');
   if(typeof enrichMessages==='function'&&row.kind==='chat')try{const enriched=await enrichMessages(structuredClone(transport),{kind:row.kind,internet:row.internet===1});if(Array.isArray(enriched)&&enriched.length===transport.length&&enriched.every((item,i)=>item?.role===transport[i].role&&typeof item.content==='string'&&(i===transport.length-1?item.content.startsWith(transport[i].content):item.content===transport[i].content)&&item.content.length<=(item.role==='user'?6000:16000))&&enriched.reduce((n,item)=>n+item.content.length,0)<=10000)transport=enriched.map(({role,content})=>({role,content}));}catch{}
+  if(parameters.worldContext){
+   const suffix='\n\n'+formatResidentObservationContext(parameters.worldContext);
+   if(transport.at(-1).content.length+suffix.length>6000)transport=original;
+   transport[transport.length-1]={...transport.at(-1),content:transport.at(-1).content+suffix};
+   while(transport.length>1&&transport.reduce((n,item)=>n+item.content.length,0)>10000)transport.shift();
+   while(transport[0]?.role==='assistant')transport.shift();
+  }
   const reservation=await one('SELECT status,lease_token FROM cloud_jobs WHERE id=?',row.id);
   if(reservation?.status!=='running'||reservation.lease_token!==leaseToken)return {job:null};
-  return {job:{id:row.id,conversationId:row.conversation_id,messages:transport,kind:row.kind,parameters:JSON.parse(row.parameters||'{}'),internet:row.internet===1,leaseToken}};
+  return {job:{id:row.id,conversationId:row.conversation_id,messages:transport,kind:row.kind,parameters,internet:row.internet===1,leaseToken}};
  }
  async function complete(input){
   if(typeof input?.jobId!=='string'||!validId(input.leaseToken))fail('Resultado sin reserva válida.');
@@ -198,11 +216,13 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
    value.liaTransitionJournal=result.liaTransitionJournal.map(item=>({...item,integrityVerifiedInCloud:true}));
   }
   const at=now();
-  const row=await one('SELECT conversation_id,user_id,question,kind,status,lease_token,lease_until,result FROM cloud_jobs WHERE id=?',input.jobId);
+  const row=await one('SELECT conversation_id,user_id,question,kind,status,lease_token,lease_until,result,parameters FROM cloud_jobs WHERE id=?',input.jobId);
   if(!row||row.lease_token!==input.leaseToken)fail('La reserva de la respuesta ha caducado.',409);
   if(row.status==='completed')return {ok:true,status:'completed'};
   if(row.status!=='running')fail('La solicitud ya no admite resultados.',409);
   if(row.lease_until<at)fail('La reserva de la respuesta ha caducado.',409);
+  const worldContext=JSON.parse(row.parameters||'{}').worldContext;
+  if(worldContext)value.worldContext=worldContext;
   const extra=[];
   if(row.kind==='lor'){
    const lor=sanitizeProcessTelemetry({lor:result.lor})?.lor;if(result.lor?.synthetic!==true||!lor||![lor.baseline,lor.score,lor.delta,lor.negativeControlDelta].every(Number.isFinite))fail('El experimento LOR no produjo métricas válidas.');
