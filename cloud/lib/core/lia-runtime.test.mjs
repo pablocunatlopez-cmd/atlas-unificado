@@ -6,7 +6,8 @@ test('Lía runtime exposes one canonical identity without claiming consciousness
  const meta=liaRuntimeMetadata();
  assert.equal(meta.version,LIA_RUNTIME_VERSION);
  assert.equal(meta.name,'Lía');
- assert.equal(meta.wholeSystem,true);
+ assert.equal(meta.wholeSystem,false);
+ assert.equal(meta.system,'Atlas');
  assert.deepEqual(meta.vertices.map(v=>v.component),['Atlas','Ion','Constelación']);
  assert.equal(meta.consciousnessClaim,false);
  assert.equal(meta.autonomousActionClaim,false);

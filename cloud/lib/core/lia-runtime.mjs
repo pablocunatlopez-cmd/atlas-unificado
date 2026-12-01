@@ -8,6 +8,7 @@ export function liaRuntimeMetadata(){
   name:LIA_IDENTITY.name,
   role:LIA_IDENTITY.role,
   wholeSystem:LIA_IDENTITY.wholeSystem===true,
+  system:LIA_IDENTITY.system,
   vertices:Object.freeze(LIA_IDENTITY.vertices.map(vertex=>Object.freeze({
    id:vertex.id,component:vertex.component,domain:vertex.domain,meaning:vertex.meaning
   }))),
