@@ -120,7 +120,7 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
   const row=await ownedConversation(userId,id);
   const messages=await all('SELECT id,role,content,created_at FROM cloud_messages WHERE conversation_id=? ORDER BY rowid LIMIT 1000',id);
   const pending=await one(`SELECT id,status FROM cloud_jobs WHERE conversation_id=? AND user_id=? AND status IN ${active} ORDER BY created_at DESC LIMIT 1`,id,userId);
-  return {conversation:{id:row.id,title:row.title,updatedAt:new Date(row.updated_at).toISOString()},messages:messages.map(message=>({id:message.id,role:message.role,content:message.content,createdAt:new Date(message.created_at).toISOString()})),...(pending?{pendingJob:pending}:{})};
+  return {conversation:{id:row.id,title:row.title,updatedAt:new Date(row.updated_at).toISOString()},messages:messages.map(message=>({id:message.id,role:message.role,content:message.content,createdAt:new Date(message.created_at).toISOString()})),executionEvents,...(pending?{pendingJob:pending}:{} )};
  }
  async function conversationExecutionEvents(userId,id){
   await ownedConversation(userId,id);
