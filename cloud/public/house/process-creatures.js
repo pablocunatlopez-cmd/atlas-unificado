@@ -34,7 +34,7 @@ export function createProcessCreatures(scene,textures,{now=Date.now}={}){
   const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map,transparent:true,depthWrite:false}));
   const height=resident.archetype==='animal'?1.70:resident.archetype==='bird'?1.93:resident.seated?1.94:2.02;
   sprite.position.set(resident.position[0],resident.position[1]+height,resident.position[2]);sprite.scale.set(LABEL_WIDTH,LABEL_HEIGHT,1);
-  sprite.name='atlas-resident-label-'+resident.id;sprite.visible=false;group.add(sprite);return {resident,context,map,sprite,caption:''};
+  sprite.name='atlas-resident-label-'+resident.id;sprite.userData.residentId=resident.id;sprite.visible=false;group.add(sprite);return {resident,context,map,sprite,caption:''};
  });
  function hide(mesh,index){dummy.position.set(0,-30,0);dummy.scale.set(.00001,.00001,.00001);dummy.quaternion.identity();dummy.updateMatrix();mesh.setMatrixAt(index,dummy.matrix);}
  function put(mesh,index,tint,x,y,z,sx,sy,sz,rx=0,ry=0,rz=0){
@@ -120,6 +120,23 @@ export function createProcessCreatures(scene,textures,{now=Date.now}={}){
   }
  }
  return {
+  targets:[bodies,rounds,...labels.map(entry=>entry.sprite)],
+  pick(intersections,room){
+   for(const hit of intersections){
+    if(!hit?.object?.visible||!Number.isFinite(hit.distance)||hit.distance>8)continue;
+    let resident;
+    if(hit.object===bodies||hit.object===rounds){
+     const parts=hit.object===bodies?BOX_PARTS:ROUND_PARTS;
+     if(!Number.isInteger(hit.instanceId)||hit.instanceId<0||hit.instanceId>=RESIDENTS.length*parts)continue;
+     resident=RESIDENTS[Math.floor(hit.instanceId/parts)];
+    }else{
+     const entry=labels.find(item=>item.sprite===hit.object);
+     resident=entry?.resident;
+    }
+    if(resident?.room===room)return resident;
+   }
+   return null;
+  },
   setState(value,at=performance.now()){telemetry=normalizeProcessState(value);receivedAt=Number.isFinite(at)?at:-Infinity;sourceAge=telemetryAge(telemetry.at,{now:now()})??Infinity;},
   update(time,camera,viewportHeight){
    const elapsed=time*1000-receivedAt,ageMs=sourceAge<0||elapsed<0||elapsed>TELEMETRY_FRESH_MS?Infinity:sourceAge+elapsed,accepted=measuredChanges(telemetry,{now:now()}),work=[];

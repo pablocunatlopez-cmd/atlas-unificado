@@ -26,10 +26,12 @@ export function readCreativePreview(input:unknown):PublicCreativePreview|null{
 }
 
 export default function ExperienceCreativePreview({value,connected}:{value:PublicCreativePreview;connected:boolean}){
- const [document,setDocument]=useState(''),[loading,setLoading]=useState(false),[error,setError]=useState('');
+ const [preview,setPreview]=useState<{artifactId:string;document:string;loading:boolean;error:string}>({artifactId:value.artifactId,document:'',loading:false,error:''});
+ const currentPreview=preview.artifactId===value.artifactId?preview:{artifactId:value.artifactId,document:'',loading:false,error:''};
+ const {document,loading,error}=currentPreview;
  const generation=useRef(0);
- function close(){generation.current++;setDocument('');setLoading(false);setError('');}
- useEffect(()=>{generation.current++;setDocument('');setLoading(false);setError('');return()=>{generation.current++;};},[value.artifactId]);
+ function close(){generation.current++;setPreview({artifactId:value.artifactId,document:'',loading:false,error:''});}
+ useEffect(()=>{generation.current++;return()=>{generation.current++;};},[value.artifactId]);
  useEffect(()=>{
   if(!document)return;
   function visibility(){if(window.document.visibilityState==='hidden')close();}
@@ -37,15 +39,14 @@ export default function ExperienceCreativePreview({value,connected}:{value:Publi
   return()=>window.document.removeEventListener('visibilitychange',visibility);
  },[document]);
  async function open(){
-  const ticket=++generation.current;setLoading(true);setError('');
+  const ticket=++generation.current;setPreview({artifactId:value.artifactId,document:'',loading:true,error:''});
   try{
    const {generateProject}=await import('../lib/studio/generator');
    if(ticket!==generation.current)return;
    if(window.document.visibilityState==='hidden'){close();return;}
    const preview=generateProject('Experimento de Atlas','3d',{plan:value.plan}).code;
-   if(ticket===generation.current)setDocument(preview);
-  }catch{if(ticket===generation.current)setError('No se pudo reconstruir este plan en el navegador.');}
-  finally{if(ticket===generation.current)setLoading(false);}
+   if(ticket===generation.current)setPreview({artifactId:value.artifactId,document:preview,loading:false,error:''});
+  }catch{if(ticket===generation.current)setPreview({artifactId:value.artifactId,document:'',loading:false,error:'No se pudo reconstruir este plan en el navegador.'});}
  }
  return <section className={styles.panel} aria-labelledby="creative-plan-heading">
   <div className={styles.heading}><div><p>ION / EXPERIMENTO VISUAL</p><h2 id="creative-plan-heading">Una idea que toma forma.</h2></div><span className={styles.check}>✓ 6/6 contratos geométricos</span></div>

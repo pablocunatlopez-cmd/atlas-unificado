@@ -11,7 +11,13 @@ function exportLearning(learning:LearningState){const url=URL.createObjectURL(ne
 export default function AtlasSpiral({mark,onCorpus,onArchive,onResearch}:{onResearch:()=>void;mark:ReactNode;onCorpus:()=>void;onArchive:(id:string)=>void}){
  const [data,setData]=useState<Payload|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[looping,setLooping]=useState(false),[selected,setSelected]=useState<string|null>(null);
  const alive=useRef(true),loop=useRef(false),inFlight=useRef(false),timer=useRef<ReturnType<typeof setTimeout>|null>(null);
- async function load(){setError('');try{const r=await fetch('/api/spiral',{cache:'no-store'}),p=await r.json() as Payload;if(!r.ok)throw new Error(p.error||'No se pudo abrir el estado.');if(alive.current)setData(p);}catch(e){if(alive.current)setError(e instanceof Error?e.message:'No se pudo recuperar el estado.');}}
+ async function load(){try{const r=await fetch('/api/spiral',{cache:'no-store'}),p=await r.json() as Payload;if(!r.ok)throw new Error(p.error||'No se pudo abrir el estado.');if(alive.current){
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- API response updates the spiral snapshot.
+  setData(p);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- Clear the previous fetch error after a successful response.
+  setError('');
+ }}catch(e){if(alive.current)setError(e instanceof Error?e.message:'No se pudo recuperar el estado.');}}
+ // eslint-disable-next-line react-hooks/set-state-in-effect -- Load the remote spiral snapshot on mount.
  useEffect(()=>{alive.current=true;load();return()=>{alive.current=false;loop.current=false;if(timer.current)clearTimeout(timer.current);};},[]);
  function pause(){loop.current=false;setLooping(false);if(timer.current){clearTimeout(timer.current);timer.current=null;}}
  async function run(){

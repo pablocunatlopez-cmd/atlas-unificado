@@ -49,7 +49,10 @@ test('evidenceDisplayState never claims integration without integratedRevision',
   assert.equal(display.mayClaimIntegrated, false);
   assert.match(display.label, /sin integración/i);
 
-  const integrated = parseEvidenceRecord({...base, integratedRevision: 'main@deadbeef'});
+  const invalidRevision = parseEvidenceRecord({...base, integratedRevision: 'main@deadbeef'});
+  assert.equal(evidenceDisplayState(invalidRevision).mayClaimIntegrated, false);
+
+  const integrated = parseEvidenceRecord({...base, integratedRevision: 'deadbeef'});
   const integratedDisplay = evidenceDisplayState(integrated);
   assert.equal(integratedDisplay.mayClaimIntegrated, true);
   assert.match(integratedDisplay.label, /Integrada/);

@@ -1,5 +1,8 @@
 # Atlas · código compartible
 
+Para continuar la integración de Lía del PR 11 desde otra sesión, consulta
+[Continuidad de Lía](docs/CONTINUIDAD_LIA_PR11.md) en la rama `lia-world-runtime`.
+
 Asistente general local con chat Qwen, fuentes públicas, biblioteca GitHub, refutación, funciones JavaScript aisladas y prototipos. Su interfaz móvil es una casa 3D basada en ERAS, con diez salas: conversación, música, laboratorio, juegos, cine, constelación, mente, Ion, refutación y lenguaje. Esta distribución conserva el código y sus pruebas; excluye claves, conversaciones, memoria privada, pesos Qwen, checkpoints y datos de entrenamiento privados del equipo de origen. `cloud/` conserva seis semillas documentales o experimentales ya publicadas en Sites y dos fuentes JavaScript de runtime, incluido el pequeño MLP original necesario para compilar su interfaz histórica.
 
 El chat conoce el inventario del programa completo y permite solicitar una revisión real con «Continúa mejorándote». Atlas / Mente, Ion, Cielo / Constelación y Dios / Suceso tienen funciones distintas. El tiempo como tangente de la espiral y su atractor provisional forman parte del marco conceptual revisable del proyecto. Los habitantes de la casa reciben estados y cambios medidos; una animación no suma aprendizaje.

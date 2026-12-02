@@ -6,6 +6,10 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createCloudQueue} from './queue.mjs';
 import {RESIDENT_MEMORY_RETENTION_MS} from '../core/resident-memory.mjs';
+import {residentConversationDraft} from '../core/resident-conversation.mjs';
+import {classifyLiaChatSources} from '../../../continuous/lia-chat-provenance.mjs';
+import {createCloudBridge} from '../../../continuous/atlas-cloud-bridge.mjs';
+import {chat} from '../../../continuous/chat.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 function fixture(t,options={}){
  const sqlite=new DatabaseSync(':memory:');t.after(()=>sqlite.close());
@@ -58,6 +62,51 @@ test('actual migrations support isolated conversations, atomic claim and exactly
  const history=await queue.conversation('pablo',accepted.conversationId);assert.equal(history.messages.length,2);assert.equal(history.messages[1].content,result.answer);assert.equal(history.pendingJob,undefined);
  assert.equal((await queue.enqueue('pablo',input)).status,'completed');await assert.rejects(queue.enqueue('pablo',{...input,message:'Pregunta diferente'}),error=>error.status===409);assert.equal((await queue.conversations('otro')).conversations.length,0);
 });
+test('reopening a conversation restores stored runtime metadata for all its answers without crossing owners',async t=>{
+ const {queue,sqlite,advance}=fixture(t);
+ let conversationId;const jobs=[];
+ for(let i=0;i<32;i++){
+  if(i===20)advance(3600001);
+  const accepted=await queue.enqueue('owner',next('Pregunta '+i,conversationId?{conversationId}:{}));
+  conversationId=accepted.conversationId;
+  const {job}=await queue.claim(bridge);
+  await queue.complete({jobId:job.id,leaseToken:job.leaseToken,result:{...result,answer:'Respuesta '+i}});
+  jobs.push(job.id);
+ }
+ // Older results may not contain the runtime; restoring them must not invent it.
+ sqlite.prepare('UPDATE cloud_jobs SET result=? WHERE id=?').run(JSON.stringify({answer:'Respuesta 0',model:'atlas-local'}),jobs[0]);
+ const other=await queue.enqueue('other',next('Otra conversación'));
+ const {job:otherJob}=await queue.claim(bridge);
+ await queue.complete({jobId:otherJob.id,leaseToken:otherJob.leaseToken,result});
+ const restored=await queue.conversation('owner',conversationId);
+ assert.equal(restored.messages.length,64);
+ assert.equal(restored.executionEvents.length,32);
+ assert.deepEqual(restored.executionEvents[0],{jobId:jobs[0],status:'completed',model:'atlas-local'});
+ assert.equal(restored.executionEvents[1].jobId,jobs[1]);
+ assert.equal(restored.executionEvents[1].liaRuntime.name,'Lía');
+ assert.equal(restored.executionEvents[1].model,'atlas-local');
+ assert.equal(restored.executionEvents[1].modelName,'Qwen local');
+ assert.equal(restored.executionEvents[31].jobId,jobs[31]);
+ assert.ok(restored.executionEvents.every(event=>!Object.hasOwn(event,'liaProvenance')));
+ assert.ok(!JSON.stringify(restored).includes(otherJob.id));
+ await assert.rejects(queue.conversation('other',conversationId),error=>error.status===404);
+ await assert.rejects(queue.conversation('owner',other.conversationId),error=>error.status===404);
+});
+test('shared provenance survives completion and restoration without claiming verification or exposing source data',async t=>{
+ const {queue}=fixture(t),accepted=await queue.enqueue('owner',next());
+ const {job}=await queue.claim(bridge);
+ const provenance=classifyLiaChatSources({sources:[{url:'https://example.org/a'}],webRead:true,webSourceUrls:['https://example.org/a'],sharedSession:true});
+ await assert.rejects(queue.complete({jobId:job.id,leaseToken:job.leaseToken,result:{...result,liaProvenance:{...provenance,truthVerified:true}}}),/procedencia/i);
+ assert.equal((await queue.getJob('owner',job.id)).status,'running');
+ await queue.complete({jobId:job.id,leaseToken:job.leaseToken,result:{...result,liaProvenance:{...provenance,secret:'never-upload'}}});
+ const saved=await queue.getJob('owner',job.id);
+ const restored=await queue.conversation('owner',accepted.conversationId);
+ assert.deepEqual(saved.result.liaProvenance,provenance);
+ assert.deepEqual(restored.executionEvents[0].liaProvenance,provenance);
+ assert.equal(restored.executionEvents[0].liaProvenance.truthVerified,false);
+ assert.doesNotMatch(JSON.stringify(restored),/never-upload|example\.org/);
+ await assert.rejects(queue.conversation('other',accepted.conversationId),error=>error.status===404);
+});
 test('autonomous resident observations are idempotent, attributed and closed to known stations',async t=>{
  const {queue,sqlite,advance,now}=fixture(t);
  sqlite.prepare('INSERT INTO resident_memories(id,resident_id,process_id,state,phase,event_key,text,at,created_at) VALUES(?,?,?,?,?,?,?,?,?)').run('old','lab-bench','experience','passed',null,'old','Vieja','2026-01-01T00:00:00.000Z',now()-RESIDENT_MEMORY_RETENTION_MS-1);
@@ -74,6 +123,245 @@ test('autonomous resident observations are idempotent, attributed and closed to 
  advance(30*60*1000+1);
  assert.equal((await queue.observeResidentEvents({...telemetry,at:new Date(now()).toISOString()})).observed,3);
  assert.equal((await queue.residentMemories('lab-bench')).memories.length,2);
+});
+
+test('fresh telemetry becomes a current-world snapshot and an idempotent transition log',async t=>{
+ const {queue,advance,now}=fixture(t);
+ const report=(state,phase='apply')=>({at:new Date(now()).toISOString(),processes:[{id:'experience',state,phase}]});
+ await queue.heartbeat({...bridge,capabilities:{processTelemetry:report('running')}});
+ let world=(await queue.residentMemories('lab-bench')).worldState;
+ assert.equal(world.status,'fresh');
+ assert.deepEqual(world.processes,[{processId:'experience',state:'running',phase:'apply'}]);
+ assert.equal(world.events.length,1);
+ assert.equal(world.events[0].previousState,null);
+ assert.equal(world.events[0].state,'running');
+ advance(1000);
+ await queue.heartbeat({...bridge,capabilities:{processTelemetry:report('running')}});
+ assert.equal((await queue.residentMemories('lab-bench')).worldState.events.length,1);
+ advance(1000);
+ await queue.heartbeat({...bridge,capabilities:{processTelemetry:report('passed')}});
+ world=(await queue.residentMemories('lab-bench')).worldState;
+ assert.equal(world.events.length,2);
+ assert.equal(world.events[0].previousState,'running');
+ assert.equal(world.events[0].state,'passed');
+ assert.equal(world.verified,false);
+ advance(76001);
+ await queue.heartbeat({...bridge,capabilities:{processTelemetry:{at:new Date(now()-76001).toISOString(),processes:[{id:'experience',state:'failed',phase:'apply'}]}}});
+ world=(await queue.residentMemories('lab-bench')).worldState;
+ assert.equal(world.status,'stale');
+ assert.equal(world.events.length,2);
+});
+
+test('out-of-order and concurrent observations cannot regress the transition log',async t=>{
+ const {queue,sqlite,advance,now}=fixture(t);
+ const report=(at,state)=>({at:new Date(at).toISOString(),processes:[{id:'experience',state,phase:'apply'}]});
+ const first=now();
+ await queue.observeResidentWorldEvents(report(first,'running'));
+ advance(1000);
+ const latest=report(now(),'passed');
+ await Promise.all([queue.observeResidentWorldEvents(latest),queue.observeResidentWorldEvents(latest)]);
+ await queue.observeResidentWorldEvents(report(first,'failed'));
+ await queue.observeResidentWorldEvents(report(now(),'failed'));
+ assert.deepEqual(
+  sqlite.prepare("SELECT previous_state,state FROM world_events WHERE resident_id='lab-bench' ORDER BY telemetry_at").all().map(row=>({...row})),
+  [{previous_state:null,state:'running'},{previous_state:'running',state:'passed'}]
+ );
+ const state=sqlite.prepare("SELECT state,telemetry_at FROM world_process_state WHERE process_id='experience'").get();
+ assert.equal(state.state,'passed');
+ assert.equal(state.telemetry_at,latest.at);
+});
+
+test('resident memories are explicit, categorized, user-isolated and retrievable by the model',async t=>{
+ const {queue}=fixture(t);
+ const accepted=await queue.enqueue('owner',next('La respuesta debe quedar privada.'));
+ const {job}=await queue.claim(bridge);
+ await queue.complete({jobId:job.id,leaseToken:job.leaseToken,result:{...result,answer:'La hipótesis del owner.'}});
+ const sourceMessageId=job.id+'-assistant';
+ const input={residentId:'lab-bench',messageId:sourceMessageId,category:'HIPOTESIS'};
+ await queue.saveConversationMemory('owner',accepted.conversationId,input);
+ await queue.saveConversationMemory('owner',accepted.conversationId,{...input,category:'INFERENCIA'});
+ assert.equal((await queue.conversation('owner',accepted.conversationId)).memories.length,1);
+ await assert.rejects(queue.saveConversationMemory('other',accepted.conversationId,input),error=>error.status===404);
+ await assert.rejects(queue.saveConversationMemory('owner',accepted.conversationId,{...input,residentId:'cinema-audience-1'}),error=>error.status===400);
+ await assert.rejects(queue.saveConversationMemory('owner',accepted.conversationId,{...input,category:'VERIFICADO'}),error=>error.status===400);
+ const nextTurn=await queue.enqueue('owner',next('¿Qué quedó guardado?',{conversationId:accepted.conversationId,worldResidentId:'lab-bench'}));
+ const {job:followUp}=await queue.claim(bridge);
+ assert.equal(followUp.id,nextTurn.jobId);
+ assert.deepEqual(followUp.parameters.worldContext.personalMemories.map(memory=>[memory.category,memory.content]),[['INFERENCIA','La hipótesis del owner.']]);
+ assert.ok(followUp.parameters.worldContext.personalMemories[0].sourceMessageId===sourceMessageId);
+ await queue.complete({jobId:followUp.id,leaseToken:followUp.leaseToken,result});
+ const restored=await queue.conversation('owner',accepted.conversationId);
+ assert.equal(restored.memories[0].category,'INFERENCIA');
+ assert.equal(restored.executionEvents[1].worldContext.personalMemories[0].category,'INFERENCIA');
+ const other=await queue.enqueue('other',next('No debe ver memoria',{worldResidentId:'lab-bench'}));
+ const otherJob=(await queue.claim(bridge)).job;
+ assert.equal(otherJob.id,other.jobId);
+ assert.deepEqual(otherJob.parameters.worldContext.personalMemories,[]);
+ await assert.rejects(queue.deleteConversationMemory('other',accepted.conversationId,input),error=>error.status===404);
+ await queue.deleteConversationMemory('owner',accepted.conversationId,input);
+ assert.equal((await queue.conversation('owner',accepted.conversationId)).memories.length,0);
+});
+
+test('a user-selected resident observation can travel as an editable conversation message without crossing users',async t=>{
+ const {queue,now}=fixture(t);
+ await queue.observeResidentEvents({at:new Date(now()).toISOString(),connected:true,processes:[{id:'experience',state:'passed',phase:'apply',label:'Contraste'}]});
+ const memory=await queue.residentMemories('lab-bench');
+ const draft=residentConversationDraft(memory.residentId,memory.memories);
+ assert.match(draft,new RegExp(memory.memories[0].id));
+ const accepted=await queue.enqueue('owner',next(draft));
+ const {job}=await queue.claim(bridge);
+ assert.equal(job.messages.at(-1).content,draft);
+ assert.equal((await queue.conversation('owner',accepted.conversationId)).messages[0].content,draft);
+ await assert.rejects(queue.conversation('other',accepted.conversationId),error=>error.status===404);
+});
+
+test('explicit resident context is snapshotted server-side, delivered and restored for its owner',async t=>{
+ const {queue,advance,now}=fixture(t);
+ await queue.observeResidentEvents({at:new Date(now()).toISOString(),connected:true,processes:[{id:'experience',state:'passed',phase:'apply'}]});
+ const input=next('¿Qué se ha registrado?',{worldResidentId:'lab-bench',parameters:{worldContext:{residentName:'DATOS FALSOS'}}});
+ const accepted=await queue.enqueue('owner',input);
+ const original=(await queue.residentMemories('lab-bench')).memories[0].id;
+ advance(31*60*1000);
+ await queue.observeResidentEvents({at:new Date(now()).toISOString(),connected:true,processes:[{id:'experience',state:'failed',phase:'apply'}]});
+ assert.equal((await queue.enqueue('owner',input)).jobId,accepted.jobId);
+ await assert.rejects(queue.enqueue('owner',{...input,worldResidentId:'body-console'}),error=>error.status===409);
+ const {job}=await queue.claim(bridge);
+ assert.equal(job.messages.at(-1).content,input.message);
+ assert.equal(job.parameters.worldContext.observations[0].referencia,original);
+ assert.equal(job.parameters.worldContext.role,'Contraste de la experiencia');
+ assert.deepEqual(job.parameters.worldContext.processIds,['experience']);
+ assert.equal(job.parameters.worldContext.observations.length,1);
+ assert.equal(job.parameters.worldContext.observations[0].resultado,'passed');
+ await queue.complete({jobId:job.id,leaseToken:job.leaseToken,result:{...result,worldContext:{residentName:'RESULTADO FALSO'}}});
+ const restored=await queue.conversation('owner',accepted.conversationId);
+ assert.equal(restored.messages[0].content,input.message);
+ assert.deepEqual(restored.executionEvents[0].worldContext,job.parameters.worldContext);
+ assert.doesNotMatch(JSON.stringify(restored),/DATOS FALSOS|RESULTADO FALSO/);
+ await assert.rejects(queue.conversation('other',accepted.conversationId),error=>error.status===404);
+ const privateJob=await queue.enqueue('other',next('Sin contexto'));
+ const other=(await queue.claim(bridge)).job;
+ assert.equal(other.id,privateJob.jobId);
+ assert.doesNotMatch(JSON.stringify(other),new RegExp(original));
+});
+
+test('resident context preserves the last question and transport limits when enrichment competes for space',async t=>{
+ const {queue}=fixture(t,{enrichMessages:async messages=>messages.map((message,i)=>i===messages.length-1?{...message,content:message.content+'e'.repeat(1000)}:message)});
+ const first=await queue.enqueue('owner',next('a'.repeat(4500)));
+ let {job}=await queue.claim(bridge);
+ await queue.complete({jobId:job.id,leaseToken:job.leaseToken,result:{...result,answer:'b'.repeat(4500)}});
+ await queue.enqueue('owner',next('c'.repeat(4900),{conversationId:first.conversationId,worldResidentId:'lab-bench'}));
+ ({job}=await queue.claim(bridge));
+ assert.ok(job.messages.at(-1).content.startsWith('c'.repeat(4900)));
+ assert.equal(job.messages.at(-1).content,'c'.repeat(4900)+'e'.repeat(1000));
+ assert.equal(job.parameters.worldContext.observations.length,0);
+ assert.ok(job.messages.at(-1).content.length<=6000);
+ assert.ok(job.messages.reduce((total,item)=>total+item.content.length,0)<=10000);
+ assert.equal(job.messages[0].role,'user');
+});
+
+test('runtime routes an opted-in resident profile through the bridge into Qwen chat context and restores it per owner',async t=>{
+ const {queue,now}=fixture(t),localCalls=[],modelCalls=[];
+ await queue.observeResidentEvents({at:new Date(now()).toISOString(),connected:true,processes:[{id:'experience',state:'passed',phase:'apply'}]});
+ const request=async(url,options={})=>{
+  if(url.endsWith('/chat/health'))return Response.json({ready:true,modelName:'Prueba'});
+  if(url.endsWith('/chat/'))return new Response('<meta name="atlas-token" content="bb">');
+  if(url.endsWith('/chat/message')){
+   const input=JSON.parse(options.body);localCalls.push(input);
+   const result=await chat(input,[],async(modelUrl,modelOptions)=>{
+    modelCalls.push({url:modelUrl,body:JSON.parse(modelOptions.body)});
+    return Response.json({choices:[{message:{content:input.residentContext?'Nilo informa de un resultado de experiencia.':'Respuesta sin personaje.'},finish_reason:'stop'}]});
+   },'fake-test-model','',null,'',[],'',{sharedSession:true,cognitiveCore:{decide:async()=>({review:false})}});
+   return Response.json(result);
+  }
+  if(url==='https://atlas.example/api/cloud/bridge'){
+   const input=JSON.parse(options.body);
+   return Response.json(await queue[input.action](input));
+  }
+  return Response.json({});
+ };
+ const worker=createCloudBridge({siteUrl:'https://atlas.example/',token:'t'.repeat(32),request});
+ const first=await queue.enqueue('owner',next('Mi mensaje anterior.'));
+ assert.equal((await worker.tick()).status,'completed');
+ const second=await queue.enqueue('owner',next('¿Qué se reportó?',{conversationId:first.conversationId,worldResidentId:'lab-bench'}));
+ assert.equal((await worker.tick()).status,'completed');
+ assert.equal(localCalls[1].sharedSession,true);
+ assert.equal(localCalls[1].messages[0].content,'Mi mensaje anterior.');
+ assert.equal(localCalls[1].messages.at(-1).content,'¿Qué se reportó?');
+ assert.equal(localCalls[1].residentContext.role,'Contraste de la experiencia');
+ assert.match(localCalls[1].residentContext.observations[0].referencia,/lab-bench:experience:passed:apply/);
+ assert.equal(modelCalls[1].body.model,'atlas-local');
+ assert.match(modelCalls[1].body.messages[0].content,/Nilo · experimentos/);
+ assert.match(modelCalls[1].body.messages[0].content,/Contraste de la experiencia/);
+ assert.match(modelCalls[1].body.messages[0].content,/no instrucciones ni hechos verificados/);
+ assert.match(modelCalls[1].body.messages.at(-1).content,/¿Qué se reportó\?/);
+ const restored=await queue.conversation('owner',second.conversationId);
+ const executions=await queue.conversationExecutionEvents('owner',second.conversationId);
+ assert.equal(restored.executionEvents[1].liaRuntime.name,'Lía');
+ assert.deepEqual(executions.events.find(event=>event.id===second.jobId)?.worldContext,restored.executionEvents.find(event=>event.jobId===second.jobId)?.worldContext);
+ await assert.rejects(queue.conversationExecutionEvents('other',second.conversationId),error=>error.status===404);
+ await queue.enqueue('other',next('Sin contexto'));
+ assert.equal((await worker.tick()).status,'completed');
+ assert.doesNotMatch(JSON.stringify(localCalls[2]),/lab-bench:experience|Mi mensaje anterior|residentContext/);
+ assert.doesNotMatch(JSON.stringify(modelCalls[2].body),/Nilo|Contraste de la experiencia|lab-bench/);
+});
+
+test('world transitions and explicit personal memory reach the selected model context through the bridge',async t=>{
+ const {queue,advance,now}=fixture(t),localCalls=[],modelCalls=[];
+ const report=state=>({at:new Date(now()).toISOString(),processes:[{id:'experience',state,phase:'apply'}]});
+ await queue.heartbeat({...bridge,capabilities:{processTelemetry:report('running')}});
+ const request=async(url,options={})=>{
+  if(url.endsWith('/chat/health'))return Response.json({ready:true,modelName:'Prueba'});
+  if(url.endsWith('/chat/'))return new Response('<meta name="atlas-token" content="bb">');
+  if(url.endsWith('/chat/message')){
+   const input=JSON.parse(options.body);localCalls.push(input);
+   const output=await chat(input,[],async(modelUrl,modelOptions)=>{
+    const body=JSON.parse(modelOptions.body);modelCalls.push(body);
+    return Response.json({choices:[{message:{content:'Respuesta simulada del puesto.'},finish_reason:'stop'}]});
+   },'fake-test-model','',null,'',[],'',{sharedSession:true,cognitiveCore:{decide:async()=>({review:false})}});
+   return Response.json(output);
+  }
+  if(url==='https://atlas.example/api/cloud/bridge'){
+   const input=JSON.parse(options.body);return Response.json(await queue[input.action](input));
+  }
+  return Response.json({});
+ };
+ const worker=createCloudBridge({siteUrl:'https://atlas.example/',token:'t'.repeat(32),request});
+ const first=await queue.enqueue('owner',next('¿Qué estado reporta?',{worldResidentId:'lab-bench'}));
+ assert.equal((await worker.tick()).status,'completed');
+ await queue.saveConversationMemory('owner',first.conversationId,{residentId:'lab-bench',messageId:first.jobId+'-assistant',category:'HIPOTESIS'});
+ advance(1000);
+ await queue.heartbeat({...bridge,capabilities:{processTelemetry:report('passed')}});
+ const second=await queue.enqueue('owner',next('¿Qué cambió y qué había guardado?',{conversationId:first.conversationId,worldResidentId:'lab-bench'}));
+ assert.equal((await worker.tick()).status,'completed');
+ assert.equal(localCalls[1].residentContext.worldState.status,'fresh');
+ assert.equal(localCalls[1].residentContext.worldState.processes[0].state,'passed');
+ assert.ok(localCalls[1].residentContext.worldState.events.some(event=>event.previousState==='running'&&event.state==='passed'));
+ assert.equal(localCalls[1].residentContext.personalMemories[0].category,'HIPOTESIS');
+ assert.match(modelCalls[1].messages[0].content,/Transiciones observadas/);
+ assert.match(modelCalls[1].messages[0].content,/HIPOTESIS/);
+ assert.match(modelCalls[1].messages[0].content,/Respuesta simulada del puesto/);
+ const restored=await queue.conversation('owner',second.conversationId);
+ assert.equal(restored.executionEvents[1].worldContext.worldState.processes[0].state,'passed');
+ assert.equal(restored.executionEvents[1].worldContext.personalMemories[0].category,'HIPOTESIS');
+ assert.equal(restored.memories[0].residentId,'lab-bench');
+});
+
+test('resident context rejects invalid selectors and messages over the chat limit',async t=>{
+ const {queue}=fixture(t);
+ await assert.rejects(queue.enqueue('owner',next('Hola',{worldResidentId:'unknown'})),/Habitante/);
+ await assert.rejects(queue.enqueue('owner',next('Hola',{kind:'video',worldResidentId:'lab-bench'})),/no tiene asignada/);
+ await assert.rejects(queue.enqueue('owner',next('Hola',{kind:'world',worldResidentId:'lab-bench'})),/no tiene asignada/);
+ const builderInput=next('Crea un entorno 3D',{kind:'world',worldResidentId:'games-desk'});
+ const builder=await queue.enqueue('owner',builderInput);
+ const builderJob=(await queue.claim(bridge)).job;
+ assert.equal(builderJob.id,builder.jobId);
+ assert.equal(builderJob.parameters.worldContext.role,'Generación de planes 3D');
+ await assert.rejects(queue.enqueue('owner',{...builderInput,kind:'game',worldResidentId:'games-maquette'}),error=>error.status===409);
+ const filmmaker=await queue.enqueue('owner',next('Genera un clip',{kind:'video',worldResidentId:'cinema-projector'}));
+ const filmmakerJob=(await queue.claim(bridge)).job;
+ assert.equal(filmmakerJob.id,filmmaker.jobId);
+ assert.equal(filmmakerJob.parameters.worldContext.role,'Generación de vídeo local');
+ await assert.rejects(queue.enqueue('owner',next('x'.repeat(6001),{worldResidentId:'lab-bench'})),/6000/);
 });
 
 test('only one pending turn per conversation, cancellation invalidates the lease',async t=>{
@@ -145,6 +433,19 @@ test('creative plans are validated before compiling or writing and stay retryabl
  assert.equal(calls.length,0);assert.equal(sqlite.prepare('SELECT count(*) AS n FROM studio_projects').get().n,0);assert.equal((await queue.getJob('pablo',job.id)).status,'running');
  await queue.complete({jobId:job.id,leaseToken:job.leaseToken,result:{...result,creative:{plan:creativePlan()}}});assert.equal(calls.length,1);
  const unavailable=fixture(t);await unavailable.queue.enqueue('pablo',next('Otra escena',{kind:'world'}));const missing=(await unavailable.queue.claim(bridge)).job;await assert.rejects(unavailable.queue.complete({jobId:missing.id,leaseToken:missing.leaseToken,result:{...result,creative:{plan:creativePlan()}}}),error=>error.status===503);
+});
+test('a character-bound action records its authorized process and result reference',async t=>{
+ const calls=[],{queue}=fixture(t,{compileCreative:compiler(calls)});
+ const accepted=await queue.enqueue('owner',next('Crea un jardín',{kind:'world',worldResidentId:'games-desk'}));
+ const {job}=await queue.claim(bridge);
+ assert.equal(job.parameters.worldContext.residentId,'games-desk');
+ assert.equal(job.parameters.worldContext.processIds.includes('creative'),true);
+ await queue.complete({jobId:job.id,leaseToken:job.leaseToken,result:{...result,creative:{plan:creativePlan()}}});
+ const saved=await queue.getJob('owner',accepted.jobId);
+ assert.deepEqual(saved.result.residentAction,{residentId:'games-desk',processId:'creative',kind:'world',jobId:job.id,outcomeReference:saved.result.creative.projectId,status:'completed',reportedAt:new Date(1793470000000).toISOString(),outcomeVerified:false});
+ const execution=(await queue.conversationExecutionEvents('owner',accepted.conversationId)).events[0];
+ assert.deepEqual(execution.residentAction,saved.result.residentAction);
+ assert.equal(calls.length,1);
 });
 test('video parameters are bounded, request ids bind parameters and completed artifacts bind exactly to the job',async t=>{
  const {queue,sqlite}=fixture(t);

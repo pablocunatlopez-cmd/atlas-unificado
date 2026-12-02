@@ -1,6 +1,7 @@
 import {sanitizeLiaExecutionAudit} from './lia-execution-audit.mjs';
 import {buildLiaHypothesisLedger} from './lia-hypothesis-ledger.mjs';
 import {journalLiaExecutedChecks} from './lia-execution-journal.mjs';
+import {sanitizeSharedLiaProvenance} from './lia-chat-provenance.mjs';
 // Outbound-only worker: the public Site never gets access to the PC's network.
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -60,11 +61,11 @@ export function createCloudBridge({siteUrl,token,request=fetch,onState=()=>{},lo
    jobSignal.throwIfAborted();
   }
  }
- async function chat(messages,jobSignal,{json=false,internet=false,creativeMode=null}={}){
-  const response=await localPost('/chat/message',{messages,sharedSession:true,internet:internet===true,tools:false,external:false,...(json?{json:true}:{}),...(['world','game'].includes(creativeMode)?{creativeMode}:{})},jobSignal);
+ async function chat(messages,jobSignal,{json=false,internet=false,creativeMode=null,residentContext=null}={}){
+  const response=await localPost('/chat/message',{messages,sharedSession:true,internet:internet===true,tools:false,external:false,...(residentContext?{residentContext}:{}),...(json?{json:true}:{}),...(['world','game'].includes(creativeMode)?{creativeMode}:{})},jobSignal);
   const result=await response.json();
   if(!response.ok||typeof result.answer!=='string'||!result.answer.trim()||result.answer.length>16000||!['atlas-local','atlas-coordinator'].includes(result.model))throw Error('Respuesta local inválida.');
-  return {answer:result.answer,model:result.model,modelName:typeof result.modelName==='string'?result.modelName.slice(0,160):'Qwen local',...(sanitizeLiaExecutionAudit(result)?{liaExecutionAudit:sanitizeLiaExecutionAudit(result)}:{}),...(Array.isArray(result.liaHypotheses)?{liaHypotheses:buildLiaHypothesisLedger(result.liaHypotheses),liaTransitionJournal:journalLiaExecutedChecks(buildLiaHypothesisLedger(result.liaHypotheses))}:{})};
+  return {answer:result.answer,model:result.model,modelName:typeof result.modelName==='string'?result.modelName.slice(0,160):'Qwen local',...(result.liaProvenance!==undefined?{liaProvenance:sanitizeSharedLiaProvenance(result.liaProvenance)}:{}),...(sanitizeLiaExecutionAudit(result)?{liaExecutionAudit:sanitizeLiaExecutionAudit(result)}:{}),...(Array.isArray(result.liaHypotheses)?{liaHypotheses:buildLiaHypothesisLedger(result.liaHypotheses),liaTransitionJournal:journalLiaExecutedChecks(buildLiaHypothesisLedger(result.liaHypotheses))}:{})};
  }
  async function video(job,jobSignal,onProgress){
   if(!CLOUD_JOB_ID.test(job.id))throw Error('Identificador de vídeo de nube inválido.');
@@ -150,7 +151,7 @@ export function createCloudBridge({siteUrl,token,request=fetch,onState=()=>{},lo
     let safeResult;
     if(kind==='world'||kind==='game'){
      const prompt=typeof job.question==='string'?job.question:[...job.messages].reverse().find(message=>message.role==='user')?.content;
-     const creative=await planCreativeWorld(prompt,kind==='game'?'game':'3d',async text=>(await chat([{role:'user',content:text}],jobSignal,{json:true,creativeMode:kind})).answer,{signal:jobSignal,onStage:event=>onProgress({...event,progress:({architect:10,repair:25,critic:65,revision:80})[event.stage]})});
+     const creative=await planCreativeWorld(prompt,kind==='game'?'game':'3d',async text=>(await chat([{role:'user',content:text}],jobSignal,{json:true,creativeMode:kind,residentContext:job.parameters?.worldContext??null})).answer,{signal:jobSignal,onStage:event=>onProgress({...event,progress:({architect:10,repair:25,critic:65,revision:80})[event.stage]})});
      safeResult={answer:'He diseñado y validado el plan de un '+(kind==='game'?'prototipo de juego':'entorno 3D')+'.',model:'atlas-local',modelName,creative};
     }else if(kind==='review'){
      onProgress({stage:'critic',progress:25});
@@ -172,7 +173,7 @@ export function createCloudBridge({siteUrl,token,request=fetch,onState=()=>{},lo
     }else if(kind==='video'){
      safeResult=await video(job,jobSignal,onProgress);
     }else{
-     safeResult=await chat(job.messages,jobSignal,{internet:job.internet===true});
+     safeResult=await chat(job.messages,jobSignal,{internet:job.internet===true,residentContext:job.parameters?.worldContext??null});
     }
     jobSignal.throwIfAborted();
     await cloud('complete',{jobId:job.id,leaseToken:job.leaseToken,result:safeResult});

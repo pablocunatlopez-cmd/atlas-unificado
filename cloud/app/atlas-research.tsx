@@ -7,12 +7,18 @@ const date=(s:string)=>new Date(s).toLocaleString('es-ES',{day:'numeric',month:'
 export default function AtlasResearch(){
  const [data,setData]=useState<ResearchPayload|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(''),[query,setQuery]=useState(''),[search,setSearch]=useState<WebSearch|null>(null),[tab,setTab]=useState<'research'|'sources'|'improve'>('research'),[selected,setSelected]=useState<string|null>(null);
  const alive=useRef(true);
- async function load(){try{const r=await fetch('/api/autonomy',{cache:'no-store'}),p=await r.json() as ResearchPayload;if(!r.ok)throw new Error(p.error||'No se pudo recuperar la investigación.');if(alive.current){setData(p);setError('');}}catch(e){if(alive.current)setError(e instanceof Error?e.message:'No se pudo cargar.');}}
+ async function load(){try{const r=await fetch('/api/autonomy',{cache:'no-store'}),p=await r.json() as ResearchPayload;if(!r.ok)throw new Error(p.error||'No se pudo recuperar la investigación.');if(alive.current){
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- API response updates the research snapshot.
+  setData(p);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- Clear the previous fetch error after a successful response.
+  setError('');
+ }}catch(e){if(alive.current)setError(e instanceof Error?e.message:'No se pudo cargar.');}}
+ // eslint-disable-next-line react-hooks/set-state-in-effect -- Load the remote research snapshot on mount.
  useEffect(()=>{alive.current=true;load();return()=>{alive.current=false;};},[]);
  // Poll state only while a run is active; no crawling is tied to this browser timer.
  useEffect(()=>{if(!data?.busy)return;const timer=setTimeout(load,4000);return()=>clearTimeout(timer);},[data]);
- async function action(body:object,key:string){if(busy)return;setBusy(key);setError('');try{const r=await fetch('/api/autonomy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),p=await r.json() as ResearchPayload;if(!r.ok)throw new Error(p.error||'No se completó la operación.');if(alive.current){setData(p);if(p.run){setSelected(p.run.id);setTab('research');}}}catch(e){if(alive.current)setError(e instanceof Error?e.message:'No se completó.');}finally{if(alive.current)setBusy('');}}
- async function find(){if(query.trim().length<2||busy)return;setBusy('search');setError('');try{const r=await fetch('/api/web',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:query.trim()})}),p=await r.json() as {search:WebSearch;error?:string};if(!r.ok)throw new Error(p.error||'No se completó la búsqueda.');if(alive.current)setSearch(p.search);}catch(e){if(alive.current)setError(e instanceof Error?e.message:'No se completó.');}finally{if(alive.current)setBusy('');}}
+ async function action(body:object,key:string){if(busy)return;setBusy(key);try{const r=await fetch('/api/autonomy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),p=await r.json() as ResearchPayload;if(!r.ok)throw new Error(p.error||'No se completó la operación.');if(alive.current){setData(p);setError('');if(p.run){setSelected(p.run.id);setTab('research');}}}catch(e){if(alive.current)setError(e instanceof Error?e.message:'No se completó.');}finally{if(alive.current)setBusy('');}}
+ async function find(){if(query.trim().length<2||busy)return;setBusy('search');try{const r=await fetch('/api/web',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:query.trim()})}),p=await r.json() as {search:WebSearch;error?:string};if(!r.ok)throw new Error(p.error||'No se completó la búsqueda.');if(alive.current){setSearch(p.search);setError('');}}catch(e){if(alive.current)setError(e instanceof Error?e.message:'No se completó.');}finally{if(alive.current)setBusy('');}}
  const run=data?.runs.find(r=>r.id===selected)||data?.runs[0];
  const evaluations=data?.runs.filter(r=>r.evaluation)||[];
  const negative=[...new Set((data?.runs||[]).flatMap(r=>r.negativeMemory))];

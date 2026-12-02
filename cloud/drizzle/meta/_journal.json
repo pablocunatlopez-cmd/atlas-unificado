@@ -50,6 +50,13 @@
       "when": 1794747637138,
       "tag": "0006_closed_marvel_zombies",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796127352745,
+      "tag": "0007_resident_event_memory",
+      "breakpoints": true
     }
   ]
 }

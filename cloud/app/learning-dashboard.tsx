@@ -1,6 +1,7 @@
 'use client';
 
 import {useEffect,useState} from 'react';
+import Link from 'next/link';
 import {LEARNING_CATALOG} from '../lib/core/learning-status.mjs';
 import ExperienceCreativePreview,{readCreativePreview,type PublicCreativePreview} from './experience-creative-preview';
 import TypedEvidencePanel from './typed-evidence-panel';
@@ -115,7 +116,7 @@ export default function LearningDashboard(){
  const nextRun=experience?.enabled?experience.nextRun:learning?.nextRun,pending=learning?.pendingTask,currentTitle=experienceRunning?experience?.objective?.question||'Experiencia en curso':pending?.name||(experience?.enabled&&experience.objective?experience.objective.question:null)||(running[0]?.label??null)||(learning?.running?'Revisión del catálogo':null);
 
  return <main className={styles.shell}><div className={styles.container}>
-   <header className={styles.header}><a className={styles.brand} href="/"><AtlasMark/><div><span>Atlas</span><small>OBSERVATORIO</small></div></a><nav className={styles.navigation} aria-label="Secciones"><a href="/">Casa</a><a href="/chat/">Conversar</a><a href="/actividad/" aria-current="page">Actividad</a></nav><a className={styles.chatLink} href="/chat/">Hablar con Atlas <Arrow/></a></header>
+   <header className={styles.header}><Link className={styles.brand} href="/"><AtlasMark/><div><span>Atlas</span><small>OBSERVATORIO</small></div></Link><nav className={styles.navigation} aria-label="Secciones"><Link href="/">Casa</Link><a href="/chat/">Conversar</a><a href="/actividad/" aria-current="page">Actividad</a></nav><a className={styles.chatLink} href="/chat/">Hablar con Atlas <Arrow/></a></header>
 
    <section className={styles.heading}><div><p className={styles.eyebrow}>OBSERVATORIO / ACTIVIDAD</p><h1>Aprender,<br/><em>contrastar</em>, conservar.</h1><p className={styles.intro}>Este panel solo muestra lo que el coordinador del PC ha comunicado. No inventa progreso ni mejora integrada.</p></div><div className={styles.connection}><span className={`${styles.connectionBadge} ${connected?styles.connected:styles.disconnected}`}><i/>{status}</span><span className={styles.smallrefresh}>{loading?'Consultando…':fetching?'Actualizando…':'Actualización cada 10 s'}{networkError&&<><br/><span className={styles.fetchWarning}>Última consulta incompleta</span></>}</span></div></section>
 
@@ -126,7 +127,7 @@ export default function LearningDashboard(){
    </section>
 
    <ExperienceSpiral value={experience} connected={connected} now={clock}/>
-   {experience?.creative&&<ExperienceCreativePreview value={experience.creative}/>}
+   {experience?.creative&&<ExperienceCreativePreview value={experience.creative} connected={connected}/>}
 
    <div className={styles.metrics} aria-label="Métricas comunicadas">
     <article><span>Procesos en ejecución</span><strong>{connected?running.length:'—'}</strong><p>Solo con señal fresca</p></article>

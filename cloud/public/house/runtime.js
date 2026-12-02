@@ -6,10 +6,11 @@ import {CircularJoystick,showTouchControls} from './mobile-input.js';
 import {ROOMS,roomById,roomAt,movePlayer,navigationVector,blocked} from './layout.js';
 import {WORKSTATIONS,residentById} from './residents.js';
 import {buildHouse} from './scene.js';
+import {houseOverviewDistance} from './overview-fit.js';
 import {normalizeProcessState,processForRoom,processCaption} from './process-state.js';
 
 const $=id=>document.getElementById(id),canvas=$('scene'),callbacks=[],urls=new Set();
-const send=(event,data={})=>parent.postMessage({type:'atlas:house:'+event,...data},location.origin);
+const send=(event,data={})=>{if(parent!==window)parent.postMessage({type:'atlas:house:'+event,...data},location.origin);};
 let renderer,house,frame=0,disposed=false,paused=false,overview=true,recording=null,currentRoom='salon',ready=false;
 let player={x:roomById('salon').spawn[0],z:roomById('salon').spawn[1]},yaw=roomById('salon').yaw,pitch=.02,orbit=.58,elevation=.68,last=0,frames=0,elapsed=0,lowFrames=0;
 let joystick,stick={x:0,y:0},drag=null,transition=null,recordStart=0,captureAngle=0;
@@ -37,6 +38,7 @@ function updateProcessLegend(){const legend=$('process-legend');if(!legend)retur
 function setOverview(value){
  overview=value;inspection=false;drag=null;keys.clear();joystick?.reset();transition=null;
  document.body.classList.toggle('overview',value);document.body.classList.toggle('walking',!value);$('walk').classList.toggle('selected',!value);$('overview').classList.toggle('selected',value);$('walk').querySelector('span').textContent=value?'Entrar en casa':'Explorando';$('interact').hidden=value;
+ $('look-hint').textContent=value?'Arrastra para girar la casa':touch?'Arrastra para mirar · toca un habitante':'Arrastra para mirar · WASD / flechas para caminar · Selecciona un habitante';
  if(house)house.ceilings.visible=!value;
  if(value){$('room-title').textContent='Una casa para tus ideas';$('room-subtitle').textContent='Elige una sala o entra a explorar.';}else updateRoom(currentRoom,true);
 }
@@ -59,11 +61,11 @@ function applyCreative(value,source='coordinator'){
  send('creative',{value:{...result,source:creativeSource}});
 }
 function interact(){if(!overview)send('interact',{room:currentRoom});}
-function resize(){if(!renderer)return;const width=innerWidth,height=innerHeight;camera.aspect=width/height;camera.fov=overview?46:(width<height?67:58);camera.updateProjectionMatrix();renderer.setSize(width,height,false);}
+function resize(){if(!renderer)return;const width=innerWidth,height=innerHeight;camera.aspect=width/height;camera.fov=overview?(width<height?68:46):(width<height?67:58);camera.updateProjectionMatrix();renderer.setSize(width,height,false);}
 function cameraFrame(time){
  const p=camera.position;
- if(overview){const distance=inspection?Math.max(11,8/camera.aspect):Math.max(42,31/camera.aspect),angle=recording?captureAngle+(time-recordStart)*.00013:orbit;const y=Math.sin(elevation)*distance,z=Math.cos(elevation)*distance;target.set(inspection?7.8:0,inspection?1.05:.3,inspection?10.35:-3.6);p.set(target.x+Math.sin(angle)*z,target.y+y,target.z+Math.cos(angle)*z);}
- else{const desired=new THREE.Vector3(player.x,1.64,player.z);if(transition){const progress=Math.min(1,(time-transition.at)/600),smooth=progress*progress*(3-2*progress);p.lerpVectors(transition.from,desired,smooth);if(progress===1)transition=null;}else p.copy(desired);const lookYaw=yaw+(recording?Math.sin((time-recordStart)*.0004)*.16:0);target.set(p.x+Math.sin(lookYaw)*Math.cos(pitch),p.y+Math.sin(pitch),p.z-Math.cos(lookYaw)*Math.cos(pitch));}
+ if(overview){const angle=recording?captureAngle+(time-recordStart)*.00013:orbit,distance=inspection?Math.max(11,8/camera.aspect):houseOverviewDistance(camera.aspect,angle,elevation,camera.fov);const y=Math.sin(elevation)*distance,z=Math.cos(elevation)*distance;target.set(inspection?7.8:0,inspection?1.05:.3,inspection?10.35:-3.6);p.set(target.x+Math.sin(angle)*z,target.y+y,target.z+Math.cos(angle)*z);const far=Math.max(190,distance+80);if(camera.far!==far){camera.far=far;camera.updateProjectionMatrix();}house.scene.fog.near=Math.max(65,distance+10);house.scene.fog.far=Math.max(140,distance+70);}
+ else{if(camera.far!==190){camera.far=190;camera.updateProjectionMatrix();}house.scene.fog.near=65;house.scene.fog.far=140;const desired=new THREE.Vector3(player.x,1.64,player.z);if(transition){const progress=Math.min(1,(time-transition.at)/600),smooth=progress*progress*(3-2*progress);p.lerpVectors(transition.from,desired,smooth);if(progress===1)transition=null;}else p.copy(desired);const lookYaw=yaw+(recording?Math.sin((time-recordStart)*.0004)*.16:0);target.set(p.x+Math.sin(lookYaw)*Math.cos(pitch),p.y+Math.sin(pitch),p.z-Math.cos(lookYaw)*Math.cos(pitch));}
  camera.lookAt(target);
 }
 function renderNow(time){if(!renderer||!house)return;cameraFrame(time);house.update(time/1000,camera,innerHeight);renderer.render(house.scene,camera);}
@@ -108,7 +110,17 @@ listen(canvas,'pointerup',event=>{if(!drag||drag.id!==event.pointerId)return;con
   const ndc=[(event.clientX-bounds.left)/bounds.width*2-1,-(event.clientY-bounds.top)/bounds.height*2+1];
   if(bounds.width>0&&bounds.height>0){const vertex=atlasSpiral?.pick({raycaster,camera,ndc});
    if(vertex)send('atlas-vertex',{id:vertex,identity:'Lía',interpretation:atlasSpiral.describeVertex(vertex),mode:'interpretive',verified:false});}
- }else if(clicked&&house&&!paused){raycaster.setFromCamera(new THREE.Vector2(event.clientX/innerWidth*2-1,-event.clientY/innerHeight*2+1),camera);const hit=raycaster.intersectObjects(house.interactive,false)[0];if(hit){const id=hit.object.userData.room;if(!overview&&currentRoom===id)interact();else{teleport(id);resize();}}}});
+ }else if(clicked&&house&&!paused){
+  raycaster.setFromCamera(new THREE.Vector2(event.clientX/innerWidth*2-1,-event.clientY/innerHeight*2+1),camera);
+  if(!overview){
+   const occluder=raycaster.intersectObjects(house.residentOccluders,false)[0];
+   const hits=raycaster.intersectObjects(house.residentTargets.filter(object=>object.visible),false);
+   const resident=house.pickResident(occluder?hits.filter(hit=>hit.distance<=occluder.distance):hits,currentRoom);
+   if(resident){focusResident(resident.id);return;}
+  }
+  const hit=raycaster.intersectObjects(house.interactive.filter(object=>object.visible),false)[0];
+  if(hit){const id=hit.object.userData.room;if(!overview&&currentRoom===id)interact();else{teleport(id);resize();}}
+ }});
 for(const type of ['pointercancel','lostpointercapture'])listen(canvas,type,()=>drag=null);
 listen(document,'keydown',event=>{const key=event.key.toLowerCase();if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(key))event.preventDefault();if(paused)return;if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(key)&&overview){teleport(currentRoom);resize();}keys.add(key);if(key==='e'&&!event.repeat)interact();if(key==='h'&&!event.repeat){setOverview(!overview);resize();}});
 listen(document,'keyup',event=>keys.delete(event.key.toLowerCase()));listen(window,'blur',()=>{keys.clear();joystick?.reset();drag=null;});listen(document,'visibilitychange',()=>{last=0;keys.clear();joystick?.reset();drag=null;});

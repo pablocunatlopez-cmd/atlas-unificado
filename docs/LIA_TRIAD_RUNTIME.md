@@ -2,6 +2,8 @@
 
 Este documento fija la interpretación del producto y separa tres cosas que no deben confundirse: la visión, lo que el código actual representa y lo que todavía habría que implementar.
 
+La [identidad canónica actual](LIA_CANONICAL_IDENTITY.md) define Atlas como mente y sistema, y Lía como la inteligencia conversacional dentro de Atlas. Las referencias históricas de este documento a Lía como entorno integrado describen la visión anterior, no una identidad distinta.
+
 ## Identidad objetivo
 
 - **Atlas — mente:** observa, formula preguntas y predicciones, conserva memoria y elige qué incertidumbre reducir.

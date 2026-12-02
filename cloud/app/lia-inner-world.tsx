@@ -8,8 +8,9 @@ type KnowledgeRecord={claim:string;recordId:string;state:string;recordedStatus:s
 type TimelineRecord={id:string;jobId:string;claim:string;status:string;time:string|null;priorRecordId:string|null;statusChanged:boolean;comparison:string;factualAccuracyVerified:boolean;changeExplanation:string;newEvidenceReferences:string[];recordedConclusion:string};
 type Hypothesis={id:string;claim:string;status:string;origin:string;evidence:Array<{type:string;reference:string;verified:boolean}>;revisionOf:string|null;conclusion:string;factualAccuracyVerified:boolean};
 type TransitionJournalRecord={id:string;hypothesisId:string;timestamp:string|null;hash:string;previousHash:string|null;integrityVerifiedInCloud:boolean;transition:{previousStatus:string;nextStatus:string;rule:string;check:{kind:string;outcome:string;reference:string;executed:boolean}}};
-type ExecutionEvent={id:string;kind:string;status:string;stage:string|null;updatedAt:string;checks:{answerStored:boolean;modelReported:string|null};verifiedExecution:boolean;hypothesis:null;revision:null;audit?:{review:string;reviewAttempted:boolean;citationAuditRecorded:boolean;unknownCitationLabels:string[];factualAccuracyVerified:boolean}|null;hypotheses?:Hypothesis[];transitionJournal?:TransitionJournalRecord[]};
+type ExecutionEvent={id:string;kind:string;status:string;stage:string|null;updatedAt:string;checks:{answerStored:boolean;modelReported:string|null};verifiedExecution:boolean;hypothesis:null;revision:null;worldContext?:{residentId:string;residentName:string;observations:Array<{referencia:string;fecha:string}>;worldState?:{status:string;observedAt:string|null;processes:Array<{processId:string;state:string;phase:string|null}>;events:Array<{id:string;previousState:string|null;state:string;telemetryAt:string}>};personalMemories?:Array<{category:string;content:string}>};residentAction?:{residentId:string;processId:string;kind:string;jobId:string;outcomeReference:string;status:string;reportedAt:string;outcomeVerified:boolean};audit?:{review:string;reviewAttempted:boolean;citationAuditRecorded:boolean;unknownCitationLabels:string[];factualAccuracyVerified:boolean}|null;hypotheses?:Hypothesis[];transitionJournal?:TransitionJournalRecord[]};
 type HistoryEvent={id:string;role:string;summary:string;vertex:string;verified:boolean;provenance:string;time:string|null};
+type Perspective={identity:'lia';depth:number;focus:'mental'|'physical'|'god';yaw:number;mode:'spatial'|'static';revision:number};
 const MAX_DEPTH=6;
 const VERTICES=[
  {name:'Mundo Mental · Atlas',detail:'Hipótesis, recuerdos y simulaciones. No son observaciones verificadas.'},
@@ -17,32 +18,30 @@ const VERTICES=[
  {name:'Dios · Suceso',detail:'Lo inesperado puede motivar una revisión; no es un agente ejecutable.'}
 ] as const;
 export default function LiaInnerWorld(){
- const [perspective,setPerspective]=useState(initialLiaPerspective);
+ const [perspective,setPerspective]=useState<Perspective>(initialLiaPerspective);
  const [conversations,setConversations]=useState<Conversation[]>([]);
  const [selectedConversation,setSelectedConversation]=useState('');
- const [history,setHistory]=useState<HistoryEvent[]>([]);
- const [executions,setExecutions]=useState<ExecutionEvent[]>([]);
- const [timeline,setTimeline]=useState<TimelineRecord[]>([]);
- const [knowledge,setKnowledge]=useState<KnowledgeRecord[]>([]);
- const [historyError,setHistoryError]=useState('');
- const [historyLoading,setHistoryLoading]=useState(false);
+ const [historySnapshot,setHistorySnapshot]=useState<{conversationId:string;events:HistoryEvent[];executions:ExecutionEvent[];timeline:TimelineRecord[];knowledge:KnowledgeRecord[];error:string}|null>(null);
+ const [conversationListError,setConversationListError]=useState('');
+ const currentHistory=historySnapshot?.conversationId===selectedConversation?historySnapshot:null;
+ const history=currentHistory?.events||[],executions=currentHistory?.executions||[],timeline=currentHistory?.timeline||[],knowledge=currentHistory?.knowledge||[];
+ const historyError=currentHistory?.error||conversationListError,historyLoading=!!selectedConversation&&!currentHistory;
  useEffect(()=>{
   let active=true;
   fetch('/api/cloud/conversations',{credentials:'same-origin',cache:'no-store'})
    .then(async response=>{if(!response.ok)throw Error(response.status===401?'Inicia sesión para ver tus conversaciones.':'No se pudo consultar el historial.');return response.json()})
-   .then(data=>{if(active)setConversations(Array.isArray(data.conversations)?data.conversations:[])})
-   .catch(error=>{if(active)setHistoryError(error.message)});
+   .then(asyncData=>{const data=asyncData as {conversations?:Conversation[]};if(active){setConversations(Array.isArray(data.conversations)?data.conversations:[]);setConversationListError('');}})
+   .catch(error=>{if(active)setConversationListError(error.message);});
   return ()=>{active=false};
  },[]);
  useEffect(()=>{
-  if(!selectedConversation){setHistory([]);setExecutions([]);setTimeline([]);setKnowledge([]);return;}
+  if(!selectedConversation)return;
+  const conversationId=selectedConversation;
   const controller=new AbortController();
-  setHistoryLoading(true);setHistoryError('');setHistory([]);setExecutions([]);setTimeline([]);setKnowledge([]);
-  fetch('/api/lia-world/conversations/'+encodeURIComponent(selectedConversation),{credentials:'same-origin',cache:'no-store',signal:controller.signal})
+  fetch('/api/lia-world/conversations/'+encodeURIComponent(conversationId),{credentials:'same-origin',cache:'no-store',signal:controller.signal})
    .then(async response=>{if(!response.ok)throw Error('No se pudo recuperar la conversación seleccionada.');return response.json()})
-   .then(data=>{setHistory(Array.isArray(data.events)?data.events:[]);setExecutions(Array.isArray(data.executionEvents)?data.executionEvents:[]);setTimeline(Array.isArray(data.hypothesisTimeline)?data.hypothesisTimeline:[]);setKnowledge(Array.isArray(data.knowledgeState)?data.knowledgeState:[])})
-   .catch(error=>{if(!controller.signal.aborted)setHistoryError(error.message)})
-   .finally(()=>{if(!controller.signal.aborted)setHistoryLoading(false)});
+   .then(asyncData=>{const data=asyncData as {events?:HistoryEvent[];executionEvents?:ExecutionEvent[];hypothesisTimeline?:TimelineRecord[];knowledgeState?:KnowledgeRecord[]};setHistorySnapshot({conversationId,events:Array.isArray(data.events)?data.events:[],executions:Array.isArray(data.executionEvents)?data.executionEvents:[],timeline:Array.isArray(data.hypothesisTimeline)?data.hypothesisTimeline:[],knowledge:Array.isArray(data.knowledgeState)?data.knowledgeState:[],error:''})})
+   .catch(problem=>{if(!controller.signal.aborted)setHistorySnapshot({conversationId,events:[],executions:[],timeline:[],knowledge:[],error:problem instanceof Error?problem.message:'No se pudo recuperar la conversación seleccionada.'})});
   return ()=>controller.abort();
  },[selectedConversation]);
  const depth=perspective.depth;
@@ -114,6 +113,10 @@ export default function LiaInnerWorld(){
      {executions.map(event=><li key={event.id} style={{marginBottom:10}}>
       <strong>{event.kind} · {event.status}</strong> · {event.updatedAt}
       <div>Etapa: {event.stage||'sin etapa registrada'} · Respuesta almacenada: {event.checks.answerStored?'sí':'no'} · Modelo declarado: {event.checks.modelReported||'desconocido'}</div>
+      {event.worldContext&&<details><summary>Observaciones reportadas de {event.worldContext.residentName}</summary><p>Instantánea histórica elegida para este turno; exactitud e interpretación no verificadas.</p><ul>{event.worldContext.observations.map(item=><li key={item.referencia}>{item.referencia} · {item.fecha}</li>)}</ul>{!event.worldContext.observations.length&&<p>No había observaciones válidas registradas.</p>}</details>}
+      {event.worldContext?.worldState&&<details><summary>Mundo reportado · {event.worldContext.worldState.status}</summary><p>Fuente: telemetría del coordinador. No equivale a verificación independiente; ausente u obsoleta significa estado desconocido.</p><ul>{event.worldContext.worldState.processes.map(item=><li key={item.processId}>{item.processId}: {item.state}{item.phase?` · ${item.phase}`:''}</li>)}</ul><ul>{event.worldContext.worldState.events.map(item=><li key={item.id}>{item.previousState||'sin estado previo registrado'} → {item.state} · {item.telemetryAt}</li>)}</ul></details>}
+      {event.worldContext?.personalMemories?.length?<details><summary>Memorias personales citadas ({event.worldContext.personalMemories.length})</summary><p>Selección privada del usuario; la etiqueta epistemológica no verifica el contenido.</p><ul>{event.worldContext.personalMemories.map(item=><li key={item.category+item.content}>{item.category} · {item.content}</li>)}</ul></details>:null}
+      {event.residentAction&&<details><summary>Acción ligada al puesto · {event.residentAction.residentId}</summary><p>Proceso autorizado: {event.residentAction.processId} · herramienta: {event.residentAction.kind} · estado reportado: {event.residentAction.status}.</p><p>Referencia de resultado: {event.residentAction.outcomeReference} · exactitud del resultado: no verificada.</p></details>}
       <small>Hipótesis: {event.hypotheses?.length?'registro explícito disponible':'no registrada'} · Revisión del modelo: {event.audit?.review==='completed'?'segunda pasada registrada':event.audit?.review==='failed'?'intentada y fallida':'no registrada'} · Auditoría de citas: {event.audit?.citationAuditRecorded?'registrada':'no registrada'} · Exactitud factual: no verificada</small>
       {event.transitionJournal?.length?<details><summary>Diario de comprobaciones ({event.transitionJournal.length})</summary>
        {event.transitionJournal.map(record=><div key={record.id} style={{padding:'6px 0'}}>
@@ -135,6 +138,6 @@ export default function LiaInnerWorld(){
     {history.map(event=><li key={event.id} style={{marginBottom:12}}><strong>{event.role==='assistant'?'Lía · respuesta':'Usuario · mensaje'}</strong>{' '}<small>· {event.time||'fecha desconocida'} · no verificado</small><div>{event.summary}</div></li>)}
    </ol>}
   </div>
-  <p style={{fontSize:13,opacity:.8}}>Prototipo espacial CSS 3D sin WebGL, sin sensores y sin avatar robótico. La memoria persistente y la conexión con Ion siguen pendientes.</p>
+  <p style={{fontSize:13,opacity:.8}}>Prototipo espacial CSS 3D sin WebGL, sin sensores y sin avatar robótico. El historial conversacional se almacena en la nube; la conexión de sensores con Ion sigue pendiente.</p>
  </section>;
 }
