@@ -209,8 +209,14 @@ export default function CloudChat({signedIn,displayName,signInPath}:Props){
   try{
    const result=await readJson<JobResult>('/api/cloud/jobs/'+encodeURIComponent(job.id),{method:'DELETE',signal:AbortSignal.timeout(15000)});pollAbort.current?.abort();setJob(null);setPolling(false);retry.current=null;setError('');
    if(result.status==='completed'){
-    if(result.conversationId)await hydrate(result.conversationId,sequence.current);
-    else if(result.result?.answer)setMessages(previous=>[...previous,{role:'assistant',content:result.result!.answer!,model:result.result.model,modelName:result.result.modelName}]);
+    if(result.conversationId){
+     const detail=await hydrate(result.conversationId,sequence.current);
+     if(!detail)return;
+    }
+    else if(typeof result.result?.answer==='string'){
+     const answer=result.result.answer;
+     setMessages(previous=>[...previous,{role:'assistant',content:answer,model:result.result?.model,modelName:result.result?.modelName}]);
+    }else throw Error('La respuesta terminó, pero no se pudo recuperar el contenido.');
     setNotice('La respuesta acababa de terminar y se ha conservado.');pendingText.current='';
    }else{setDraft(previous=>previous||pendingText.current);setNotice('Parada solicitada. Tu mensaje está listo para editarlo.');}
    void refreshArchive();
@@ -237,7 +243,7 @@ export default function CloudChat({signedIn,displayName,signInPath}:Props){
   finally{setSavingMemory(null);}
  }
  function keyDown(event:KeyboardEvent<HTMLTextAreaElement>){if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();void submit();}}
- function usePrompt(text:string){setDraft(text);inputRef.current?.focus();}
+ function applyPrompt(text:string){setDraft(text);inputRef.current?.focus();}
  async function share(){try{await navigator.clipboard.writeText(location.origin+'/');setCopied(true);setTimeout(()=>setCopied(false),2200);}catch{setNotice('Puedes compartir la dirección de esta página. Cada persona tendrá su propio historial.');}}
  const motorLabel=!motorRead?'Comprobando conexión':!motor.online?'Esperando a tu PC':motor.capabilities?.gpuMode==='training'?'GPU · candidato Qwen':motor.capabilities?.gpuMode==='video'?'GPU · generando vídeo':'Tu PC está conectado';
  const statusText=submitting?'Guardando tu mensaje en la nube…':loadingThread?'Abriendo conversación…':job?.status==='reconnecting'?'Conexión interrumpida':job?.status==='running'?'Qwen está preparando tu respuesta…':job?'Mensaje en cola · esperando al motor local':notice;
@@ -271,7 +277,7 @@ export default function CloudChat({signedIn,displayName,signInPath}:Props){
       <div className={styles.heroKicker}><span className={`${styles.dot} ${motor.online?styles.online:''}`}/>{motorRead?(motor.online?'QWEN EN TU PC · ATLAS EN LA NUBE':'LA WEB ESTÁ LISTA · CONECTANDO CON TU PC'):'ATLAS · UNA MISMA DIRECCIÓN'}</div>
       <h1>Tu perspectiva.<br/><em>Desde cualquier lugar.</em></h1>
       <p className={styles.heroDescription}>Explora una idea, construye algo o pon a prueba lo que crees saber.<br className={styles.desktopBreak}/> El mismo Atlas, ahora también desde tu móvil.</p>
-      <div className={styles.promptGrid}>{prompts.map(prompt=><button type="button" key={prompt.title} onClick={()=>usePrompt(prompt.text)} disabled={busy} className={styles.promptCard}><div><Icon name={prompt.icon}/><span>↗</span></div><strong>{prompt.title}</strong><small>{prompt.description}</small></button>)}</div>
+      <div className={styles.promptGrid}>{prompts.map(prompt=><button type="button" key={prompt.title} onClick={()=>applyPrompt(prompt.text)} disabled={busy} className={styles.promptCard}><div><Icon name={prompt.icon}/><span>↗</span></div><strong>{prompt.title}</strong><small>{prompt.description}</small></button>)}</div>
       <div className={styles.methodTrail}><span>01 <b>Observar</b></span><i/><span>02 <b>Contrastar</b></span><i/><span>03 <b>Construir</b></span></div>
      </section>:null}
      {!signedIn?<section className={styles.signInCard}><span className={styles.signInMark}>◌</span><div><h2>Tu conversación, en tu espacio.</h2><p>Inicia sesión para hablar con Atlas y conservar tu historial. Cada persona accede solo a sus conversaciones.</p></div><a href={signInPath} target="_top">Continuar con ChatGPT <span>↗</span></a></section>:null}

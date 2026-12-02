@@ -10,6 +10,7 @@ type Hypothesis={id:string;claim:string;status:string;origin:string;evidence:Arr
 type TransitionJournalRecord={id:string;hypothesisId:string;timestamp:string|null;hash:string;previousHash:string|null;integrityVerifiedInCloud:boolean;transition:{previousStatus:string;nextStatus:string;rule:string;check:{kind:string;outcome:string;reference:string;executed:boolean}}};
 type ExecutionEvent={id:string;kind:string;status:string;stage:string|null;updatedAt:string;checks:{answerStored:boolean;modelReported:string|null};verifiedExecution:boolean;hypothesis:null;revision:null;worldContext?:{residentId:string;residentName:string;observations:Array<{referencia:string;fecha:string}>;worldState?:{status:string;observedAt:string|null;processes:Array<{processId:string;state:string;phase:string|null}>;events:Array<{id:string;previousState:string|null;state:string;telemetryAt:string}>};personalMemories?:Array<{category:string;content:string}>};residentAction?:{residentId:string;processId:string;kind:string;jobId:string;outcomeReference:string;status:string;reportedAt:string;outcomeVerified:boolean};audit?:{review:string;reviewAttempted:boolean;citationAuditRecorded:boolean;unknownCitationLabels:string[];factualAccuracyVerified:boolean}|null;hypotheses?:Hypothesis[];transitionJournal?:TransitionJournalRecord[]};
 type HistoryEvent={id:string;role:string;summary:string;vertex:string;verified:boolean;provenance:string;time:string|null};
+type Perspective={identity:'lia';depth:number;focus:'mental'|'physical'|'god';yaw:number;mode:'spatial'|'static';revision:number};
 const MAX_DEPTH=6;
 const VERTICES=[
  {name:'Mundo Mental · Atlas',detail:'Hipótesis, recuerdos y simulaciones. No son observaciones verificadas.'},
@@ -17,7 +18,7 @@ const VERTICES=[
  {name:'Dios · Suceso',detail:'Lo inesperado puede motivar una revisión; no es un agente ejecutable.'}
 ] as const;
 export default function LiaInnerWorld(){
- const [perspective,setPerspective]=useState(initialLiaPerspective);
+ const [perspective,setPerspective]=useState<Perspective>(initialLiaPerspective);
  const [conversations,setConversations]=useState<Conversation[]>([]);
  const [selectedConversation,setSelectedConversation]=useState('');
  const [history,setHistory]=useState<HistoryEvent[]>([]);
@@ -30,7 +31,7 @@ export default function LiaInnerWorld(){
   let active=true;
   fetch('/api/cloud/conversations',{credentials:'same-origin',cache:'no-store'})
    .then(async response=>{if(!response.ok)throw Error(response.status===401?'Inicia sesión para ver tus conversaciones.':'No se pudo consultar el historial.');return response.json()})
-   .then(data=>{if(active)setConversations(Array.isArray(data.conversations)?data.conversations:[])})
+   .then(asyncData=>{const data=asyncData as {conversations?:Conversation[]};if(active)setConversations(Array.isArray(data.conversations)?data.conversations:[])})
    .catch(error=>{if(active)setHistoryError(error.message)});
   return ()=>{active=false};
  },[]);
@@ -40,7 +41,7 @@ export default function LiaInnerWorld(){
   setHistoryLoading(true);setHistoryError('');setHistory([]);setExecutions([]);setTimeline([]);setKnowledge([]);
   fetch('/api/lia-world/conversations/'+encodeURIComponent(selectedConversation),{credentials:'same-origin',cache:'no-store',signal:controller.signal})
    .then(async response=>{if(!response.ok)throw Error('No se pudo recuperar la conversación seleccionada.');return response.json()})
-   .then(data=>{setHistory(Array.isArray(data.events)?data.events:[]);setExecutions(Array.isArray(data.executionEvents)?data.executionEvents:[]);setTimeline(Array.isArray(data.hypothesisTimeline)?data.hypothesisTimeline:[]);setKnowledge(Array.isArray(data.knowledgeState)?data.knowledgeState:[])})
+   .then(asyncData=>{const data=asyncData as {events?:HistoryEvent[];executionEvents?:ExecutionEvent[];hypothesisTimeline?:TimelineRecord[];knowledgeState?:KnowledgeRecord[]};setHistory(Array.isArray(data.events)?data.events:[]);setExecutions(Array.isArray(data.executionEvents)?data.executionEvents:[]);setTimeline(Array.isArray(data.hypothesisTimeline)?data.hypothesisTimeline:[]);setKnowledge(Array.isArray(data.knowledgeState)?data.knowledgeState:[])})
    .catch(error=>{if(!controller.signal.aborted)setHistoryError(error.message)})
    .finally(()=>{if(!controller.signal.aborted)setHistoryLoading(false)});
   return ()=>controller.abort();
