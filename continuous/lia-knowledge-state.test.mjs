@@ -20,7 +20,7 @@ test('authenticated endpoint and viewer use read-only knowledge projection',()=>
  assert.match(route,/projectLiaKnowledgeState\(hypothesisTimeline\)/);
  assert.match(route,/store\.conversation\(user\.userId,id\)/);
  assert.match(view,/Memoria, comprobaciones e hipótesis/);
- assert.match(view,/setKnowledge\(Array\.isArray\(data\.knowledgeState\)/);
+ assert.match(view,/knowledge:Array\.isArray\(data\.knowledgeState\)/);
 });
 
 test('untrusted tool-looking references cannot forge verified knowledge',()=>{

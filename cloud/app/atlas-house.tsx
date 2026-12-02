@@ -1,6 +1,7 @@
 'use client';
 
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
+import Link from 'next/link';
 import {ArrowUpRight,AudioLines,Brain,Camera,Clapperboard,Eye,FlaskConical,Gamepad2,Home,Languages,Menu,MessageCircle,Orbit,Share2,ShieldCheck,Wrench,X,type LucideIcon} from 'lucide-react';
 import HouseScene,{HOUSE_ROOMS,type HouseAPI,type HousePerformance,type HouseRoom,type HouseInstallation} from './house-scene';
 import MusicStudio from './music-studio';
@@ -45,7 +46,7 @@ const rooms:Record<HouseRoom,{title:string;short:string;description:string;actio
 
 export default function AtlasHouse({signedIn,displayName,signInPath}:Props){
   const[residentsOpen,setResidentsOpen]=useState(false),[selectedResident,setSelectedResident]=useState<string|null>(null),[installation,setInstallation]=useState<HouseInstallation|null>(null),[roomDetailsOpen,setRoomDetailsOpen]=useState(false),[status,setStatus]=useState<Status|null>(null),[statusAt,setStatusAt]=useState(0),[statusFailed,setStatusFailed]=useState(false),[notice,setNotice]=useState('');
-  const[residentMemories,setResidentMemories]=useState<ResidentMemory[]>([]),[memoryError,setMemoryError]=useState('');
+  const[residentMemory,setResidentMemory]=useState<{residentId:string;memories:ResidentMemory[];error:string}>({residentId:'',memories:[],error:''});
   const[charterOpen,setCharterOpen]=useState(false);
   const[spiralOpen,setSpiralOpen]=useState(false);
   const residentsPanel=useRef<HTMLElement>(null),residentsToggle=useRef<HTMLButtonElement>(null),charterDialog=useRef<HTMLDialogElement>(null);
@@ -87,7 +88,7 @@ export default function AtlasHouse({signedIn,displayName,signInPath}:Props){
   const open=useCallback((next:HouseRoom)=>{setRoomDetailsOpen(false);setRoom(next);setEntered(true);setMenu(false);previousFocus.current=document.activeElement instanceof HTMLElement?document.activeElement:null;setWorkspace(next);},[]);
   const close=useCallback(()=>setWorkspace(null),[]);
   const deepLinkHandled=useRef(false);
-  useEffect(()=>{if(deepLinkHandled.current||!api)return;deepLinkHandled.current=true;const requested=new URLSearchParams(location.search).get('room');if(requested&&Object.hasOwn(rooms,requested)){const next=requested as HouseRoom; lastRequested.current=next; api.teleport(next); setRoom(next); setEntered(true);}},[api]);
+  useEffect(()=>{if(deepLinkHandled.current||!api)return;deepLinkHandled.current=true;const timer=setTimeout(()=>{const requested=new URLSearchParams(location.search).get('room');if(requested&&Object.hasOwn(rooms,requested)){const next=requested as HouseRoom;lastRequested.current=next;api.teleport(next);setRoom(next);setEntered(true);}},0);return()=>clearTimeout(timer);},[api]);
   useEffect(()=>{const current=dialog.current;if(!current)return;if(workspace){if(!current.open)current.showModal();closeButton.current?.focus();}else if(current.open){current.close();previousFocus.current?.focus();}},[workspace]);
   useEffect(()=>{const current=charterDialog.current;if(!current)return;if(charterOpen&&!current.open)current.showModal();else if(!charterOpen&&current.open)current.close();},[charterOpen]);
   useEffect(()=>{if(!notice)return;const timer=setTimeout(()=>setNotice(''),4000);return()=>clearTimeout(timer);},[notice]);
@@ -103,12 +104,14 @@ export default function AtlasHouse({signedIn,displayName,signInPath}:Props){
   const processState=useMemo(()=>{const telemetry=status?.capabilities?.processTelemetry;if(!telemetry)return {connected:false,processes:[],ageMs:null,available:false};const ageMs=telemetryAge(telemetry.at,{now:statusAt});return {connected:status?.online===true&&!statusFailed&&telemetry.connected!==false&&ageMs!==null&&ageMs<=TELEMETRY_FRESH_MS,processes:telemetry.processes??[],ageMs,available:true};},[status?.capabilities?.processTelemetry,status?.online,statusAt,statusFailed]);
   const creative=useMemo(()=>readCreativePreview(status?.capabilities?.processTelemetry?.experience?.creative),[status?.capabilities?.processTelemetry?.experience?.creative]);
   const selectedPerson=selectedResident?residentById(selectedResident):null;
+  const residentMemories=residentMemory.residentId===selectedResident?residentMemory.memories:[];
+  const memoryError=residentMemory.residentId===selectedResident?residentMemory.error:'';
   useEffect(()=>{
-    if(!selectedResident||residentById(selectedResident)?.cosmetic){setResidentMemories([]);setMemoryError('');return;}
-    let alive=true;const controller=new AbortController();setResidentMemories([]);setMemoryError('');
+    if(!selectedResident||residentById(selectedResident)?.cosmetic)return;
+    let alive=true;const controller=new AbortController();
     fetch('/api/house/memory?resident='+encodeURIComponent(selectedResident),{cache:'no-store',signal:controller.signal})
-      .then(async response=>{if(!response.ok)throw new Error('');const data=await response.json() as {memories?:ResidentMemory[]};if(alive)setResidentMemories(Array.isArray(data.memories)?data.memories:[]);})
-      .catch(()=>{if(alive&&!controller.signal.aborted)setMemoryError('No se pudo leer la memoria de este habitante.');});
+      .then(async response=>{if(!response.ok)throw new Error('');const data=await response.json() as {memories?:ResidentMemory[]};if(alive)setResidentMemory({residentId:selectedResident,memories:Array.isArray(data.memories)?data.memories:[],error:''});})
+      .catch(()=>{if(alive&&!controller.signal.aborted)setResidentMemory({residentId:selectedResident,memories:[],error:'No se pudo leer la memoria de este habitante.'});});
     return()=>{alive=false;controller.abort();};
   },[selectedResident]);
   const residentRuntime=useMemo<HouseResident[]>(()=>RESIDENTS.map((resident:ResidentRecord)=>{
@@ -134,7 +137,7 @@ export default function AtlasHouse({signedIn,displayName,signInPath}:Props){
    <div className={styles.scene}><HouseScene creative={creative} onCreativeApplied={setInstallation} onResidentFocus={sceneResidentFocused} onRoomChange={sceneRoomChanged} processState={processState} paused={workspace!==null&&workspace!==undefined} onPerformance={setPerformance} onError={setSceneError} onReady={ready} /></div>
    <div className={styles.vignette}/>
    <header className={styles.topbar}>
-    <a className={styles.brand} href="/" aria-label="Lía, la casa de ideas"><svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><circle cx="24" cy="24" r="22" stroke="currentColor" opacity=".8"/><path d="M8 24h32M24 8v32" stroke="currentColor" opacity=".4"/><circle cx="24" cy="24" r="8" fill="currentColor" opacity=".12"/></svg><span>Lía</span></a>
+    <Link className={styles.brand} href="/" aria-label="Lía, la casa de ideas"><svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><circle cx="24" cy="24" r="22" stroke="currentColor" opacity=".8"/><path d="M8 24h32M24 8v32" stroke="currentColor" opacity=".4"/><circle cx="24" cy="24" r="8" fill="currentColor" opacity=".12"/></svg><span>Lía</span></Link>
     <div className={styles.topActions}>
      <button ref={residentsToggle} className={styles.residentToggle} type="button" aria-expanded={residentsOpen} aria-controls="atlas-house-residents" aria-label={`Ver los ${RESIDENTS.length} habitantes y visitar cada entorno de Lía`}><Home size={15}/><span>Habitantes</span></button>
      <a className={styles.activityLink} href="/actividad/" aria-label="Ver actividad y herramientas de Atlas"><Brain size={16}/><span>Actividad</span></a>

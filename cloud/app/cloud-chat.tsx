@@ -1,6 +1,7 @@
 'use client';
 
 import {useCallback,useEffect,useRef,useState,type FormEvent,type KeyboardEvent,type ReactNode} from 'react';
+import Link from 'next/link';
 import styles from './cloud-chat.module.css';
 import {residentById} from '../public/house/residents.js';
 import {residentObservationContext} from '@/lib/core/resident-conversation.mjs';
@@ -100,7 +101,8 @@ export default function CloudChat({signedIn,displayName,signInPath}:Props){
  const[conversations,setConversations]=useState<Conversation[]>([]);const[archiveLoading,setArchiveLoading]=useState(signedIn);const[archiveError,setArchiveError]=useState('');
  const[conversationId,setConversationId]=useState<string|null>(null);const[title,setTitle]=useState('Una nueva conversación');const[messages,setMessages]=useState<Message[]>([]);const[visibleLimit,setVisibleLimit]=useState(80);
  const[draft,setDraft]=useState('');const[internet,setInternet]=useState(false);const[sidebarOpen,setSidebarOpen]=useState(false);
- const[residentId,setResidentId]=useState<string|null>(null);const[worldPreview,setWorldPreview]=useState<WorldContext|null>(null);const[worldError,setWorldError]=useState('');const[includeWorld,setIncludeWorld]=useState(false);
+ const[residentId,setResidentId]=useState<string|null>(null);const[worldResult,setWorldResult]=useState<{residentId:string;value:WorldContext|null;error:string}>({residentId:'',value:null,error:''});const[includeWorld,setIncludeWorld]=useState(false);
+ const worldPreview=worldResult.residentId===residentId?worldResult.value:null,worldError=worldResult.residentId===residentId?worldResult.error:'';
  const[memoryCategories,setMemoryCategories]=useState<Record<string,MemoryCategory>>({});const[savingMemory,setSavingMemory]=useState<string|null>(null);
  const[job,setJob]=useState<Job|null>(null);const[polling,setPolling]=useState(false);const[submitting,setSubmitting]=useState(false);const[loadingThread,setLoadingThread]=useState(false);const[cancelling,setCancelling]=useState(false);
  const[error,setError]=useState('');const[notice,setNotice]=useState('');const[copied,setCopied]=useState(false);
@@ -119,17 +121,17 @@ export default function CloudChat({signedIn,displayName,signInPath}:Props){
  useEffect(()=>{
   mounted.current=true;let active=true,running=false;
   async function update(){if(running||document.hidden)return;running=true;try{const data=await readJson<MotorStatus>('/api/cloud/status',{signal:AbortSignal.timeout(10000)});if(active){setMotor({...data,online:data.online===true});setMotorRead(true);}}catch{if(active){setMotor({online:false});setMotorRead(true);}}finally{running=false;}}
-  void update();const interval=setInterval(()=>void update(),15000);const visible=()=>{if(!document.hidden)void update();};document.addEventListener('visibilitychange',visible);
-  return()=>{active=false;mounted.current=false;sequence.current++;pollAbort.current?.abort();clearInterval(interval);document.removeEventListener('visibilitychange',visible);};
+  const initial=setTimeout(()=>void update(),0);const interval=setInterval(()=>void update(),15000);const visible=()=>{if(!document.hidden)void update();};document.addEventListener('visibilitychange',visible);
+  return()=>{active=false;mounted.current=false;sequence.current++;pollAbort.current?.abort();clearTimeout(initial);clearInterval(interval);document.removeEventListener('visibilitychange',visible);};
  },[]);
- useEffect(()=>{void refreshArchive();},[refreshArchive]);
- useEffect(()=>{const params=new URLSearchParams(window.location.search),prompt=params.get('prompt'),resident=residentById(params.get('resident'));if(prompt&&prompt.length<=6000)setDraft(previous=>previous||prompt);if(resident&&!resident.cosmetic){setResidentId(resident.id);setDraft(previous=>previous||`Quiero hablar sobre ${resident.name}.`);}},[]);
+ useEffect(()=>{const timer=setTimeout(()=>void refreshArchive(),0);return()=>clearTimeout(timer);},[refreshArchive]);
+ useEffect(()=>{const timer=setTimeout(()=>{const params=new URLSearchParams(window.location.search),prompt=params.get('prompt'),resident=residentById(params.get('resident'));if(prompt&&prompt.length<=6000)setDraft(previous=>previous||prompt);if(resident&&!resident.cosmetic){setResidentId(resident.id);setDraft(previous=>previous||`Quiero hablar sobre ${resident.name}.`);}},0);return()=>clearTimeout(timer);},[]);
  useEffect(()=>{
   if(!residentId||!signedIn)return;
-  const controller=new AbortController();setWorldPreview(null);setWorldError('');
+  const currentResident=residentId,controller=new AbortController();
   readJson<{memories:unknown[];worldState?:unknown}>('/api/house/memory?resident='+encodeURIComponent(residentId),{signal:controller.signal})
-   .then(data=>setWorldPreview(residentObservationContext(residentId,data.memories,{worldState:data.worldState})))
-   .catch(problem=>{if(!controller.signal.aborted)setWorldError(problem instanceof Error?problem.message:'No se pudieron cargar las observaciones.');});
+   .then(data=>setWorldResult({residentId:currentResident,value:residentObservationContext(currentResident,data.memories,{worldState:data.worldState}),error:''}))
+   .catch(problem=>{if(!controller.signal.aborted)setWorldResult({residentId:currentResident,value:null,error:problem instanceof Error?problem.message:'No se pudieron cargar las observaciones.'});});
   return()=>controller.abort();
  },[residentId,signedIn]);
  useEffect(()=>{
@@ -252,10 +254,10 @@ export default function CloudChat({signedIn,displayName,signInPath}:Props){
  return <div className={styles.shell}>
   <button type="button" className={`${styles.backdrop} ${sidebarOpen?styles.backdropOpen:''}`} onClick={()=>setSidebarOpen(false)} aria-label="Cerrar navegación" tabIndex={sidebarOpen?0:-1}/>
   <aside className={`${styles.sidebar} ${sidebarOpen?styles.sidebarOpen:''}`} aria-label="Tu espacio de Atlas">
-   <a href="/" target="_top" className={styles.brand}><Eye/><span>atlas<small>Una perspectiva, con memoria.</small></span></a>
+   <Link href="/" target="_top" className={styles.brand}><Eye/><span>atlas<small>Una perspectiva, con memoria.</small></span></Link>
    <button className={styles.newChat} type="button" onClick={newConversation} disabled={submitting}><Icon name="plus" size={17}/><span>Nueva conversación</span><span className={styles.newArrow}>↗</span></button>
    <div className={styles.sideLabel}>TU ESPACIO</div>
-   <nav className={styles.navigation} aria-label="Navegación principal"><a className={styles.activeNav} href="/chat/"><Icon name="chat" size={17}/>Conversar<span>AHORA</span></a><a href="/actividad/" target="_top"><Icon name="branch" size={17}/>Actividad y herramientas<Icon name="external" size={13}/></a><a href="/taller/" target="_top"><Icon name="code" size={17}/>Taller 3D y videojuegos<Icon name="external" size={13}/></a><a href="/?room=music" target="_top"><Icon name="spark" size={17}/>Estudio de música<Icon name="external" size={13}/></a><a href="/?room=cinema" target="_top"><Icon name="orbit" size={17}/>Cine y vídeo<Icon name="external" size={13}/></a><a href="/?room=constellation" target="_top"><Icon name="globe" size={17}/>Cielo y colaboradores<Icon name="external" size={13}/></a><a href="/" target="_top"><Icon name="branch" size={17}/>Volver a la casa<Icon name="external" size={13}/></a></nav>
+   <nav className={styles.navigation} aria-label="Navegación principal"><a className={styles.activeNav} href="/chat/"><Icon name="chat" size={17}/>Conversar<span>AHORA</span></a><a href="/actividad/" target="_top"><Icon name="branch" size={17}/>Actividad y herramientas<Icon name="external" size={13}/></a><a href="/taller/" target="_top"><Icon name="code" size={17}/>Taller 3D y videojuegos<Icon name="external" size={13}/></a><Link href="/?room=music" target="_top"><Icon name="spark" size={17}/>Estudio de música<Icon name="external" size={13}/></Link><Link href="/?room=cinema" target="_top"><Icon name="orbit" size={17}/>Cine y vídeo<Icon name="external" size={13}/></Link><Link href="/?room=constellation" target="_top"><Icon name="globe" size={17}/>Cielo y colaboradores<Icon name="external" size={13}/></Link><Link href="/" target="_top"><Icon name="branch" size={17}/>Volver a la casa<Icon name="external" size={13}/></Link></nav>
    <section className={styles.archive} aria-label="Conversaciones en la nube"><div className={styles.archiveHeading}><span>CONVERSACIONES</span><span>EN LA NUBE</span></div>
     {!signedIn?<p className={styles.archiveEmpty}>Inicia sesión para guardar tus conversaciones y abrirlas desde otros dispositivos.</p>:<>
      {archiveLoading&&!conversations.length?<p className={styles.archiveEmpty}>Cargando tus conversaciones…</p>:null}

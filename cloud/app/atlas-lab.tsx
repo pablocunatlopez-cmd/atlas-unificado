@@ -16,15 +16,22 @@ export default function AtlasLab({mode,state,onChat}:{mode:'core'|'missions';sta
  const [scope,setScope]=useState<'atlas'|'custom'>('atlas'),[steps,setSteps]=useState(2500),[prompt,setPrompt]=useState('atlas observa '),[sample,setSample]=useState('');
  const [docForm,setDocForm]=useState(false),[title,setTitle]=useState(''),[text,setText]=useState(''),[url,setUrl]=useState('');
  const [goal,setGoal]=useState('Audita tus capacidades, ejecuta tus pruebas y señala qué te falta mejorar.'),[running,setRunning]=useState(false),[active,setActive]=useState<string|null>(null);
- const worker=useRef<Worker|null>(null),alive=useRef(true),current=useRef(data);current.current=data;
+ const worker=useRef<Worker|null>(null),alive=useRef(true),current=useRef(data);
  const input=useRef<HTMLInputElement>(null);
+ useEffect(()=>{current.current=data;},[data]);
  async function load(){setError('');try{const r=await fetch('/api/lab',{cache:'no-store'}),result=await r.json() as Payload & {error?:string};if(!r.ok)throw new Error(result.error||'No se pudo cargar el núcleo.');if(alive.current)setData(result);}catch(e){if(alive.current)setError(e instanceof Error?e.message:'Error al abrir el núcleo.');}}
+ // eslint-disable-next-line react-hooks/set-state-in-effect -- Load the remote lab snapshot and reflect its response.
  useEffect(()=>{alive.current=true;load();return()=>{alive.current=false;worker.current?.terminate();worker.current=null;};},[]);
  async function save(lab:LabState){
   const previous=current.current;if(!previous)throw new Error('El núcleo no está abierto.');setSaving(true);setError('');
   try{const r=await fetch('/api/lab',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({lab,revision:previous.revision})}),result=await r.json() as {revision:number;error?:string};if(!r.ok)throw new Error(result.error||'No se guardaron los cambios.');if(alive.current){const next={...previous,lab,revision:result.revision};current.current=next;setData(next);}return true;}finally{if(alive.current)setSaving(false);}
  }
- useEffect(()=>{if(worker.current){worker.current.terminate();worker.current=null;setTraining(false);setNotice('Entrenamiento detenido al cambiar de pantalla. Se mantienen los últimos pesos guardados.');}},[mode]);
+ useEffect(()=>{if(!worker.current)return;worker.current.terminate();worker.current=null;
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- Reflect that the terminated Worker is no longer training.
+  setTraining(false);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- Explain the mode-change shutdown to the user.
+  setNotice('Entrenamiento detenido al cambiar de pantalla. Se mantienen los últimos pesos guardados.');
+ },[mode]);
  const corpus=scope==='custom'?(data?.lab.documents.map(d=>d.text).join('\n\n')||''):(data?.seedCorpus||'');
  async function train(){
   if(!data||training||saving||running)return;setError('');setNotice('');setSample('');
