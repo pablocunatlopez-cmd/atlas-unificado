@@ -1,5 +1,8 @@
 # Auditoría de integración de Atlas y Lía
 
+Para retomar el trabajo del PR 11, consulta
+[CONTINUIDAD_LIA_PR11.md](CONTINUIDAD_LIA_PR11.md).
+
 ## Alcance
 
 Inspección del código en la rama que incluye `cloud/lib/core/lia-runtime.mjs`.
