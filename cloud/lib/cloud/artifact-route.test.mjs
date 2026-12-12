@@ -13,7 +13,7 @@ const routeFile=fileURLToPath(new URL('../../app/api/cloud/artifacts/[id]/route.
 const compiled=ts.transpileModule(fs.readFileSync(routeFile,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 const id='job-'+'a'.repeat(64),otherId='job-'+'b'.repeat(64),lease=crypto.randomUUID();
 function fixture(){
- const state={user:'pablo',owner:'pablo',job:{status:'completed',result:{video:{artifactId:id}}},lease:{kind:'video',status:'running',lease_token:lease,lease_until:Date.now()+300000},size:100,bucketMissing:false,objectMissing:false,events:[],uploads:[]};
+ const state={user:'pablo',owner:'pablo',saved:false,job:{status:'completed',result:{video:{artifactId:id}}},lease:{kind:'video',status:'running',lease_token:lease,lease_until:Date.now()+300000},size:100,bucketMissing:false,objectMissing:false,events:[],uploads:[]};
  const bucket={
   async head(key){state.events.push(['head',key]);return state.objectMissing?null:{size:state.size};},
   async get(key,options){state.events.push(['get',key,options]);if(state.objectMissing)return null;return {body:new Uint8Array(options?.range?.length??state.size)};},
@@ -24,7 +24,7 @@ function fixture(){
  const http={
   async cloudUser(){state.events.push(['auth']);if(!state.user)throw new CloudQueueError('Inicia sesión.',401);return {userId:state.user};},
   async bridgeAuthorized(request){state.events.push(['bridge-auth']);if(request.headers.get('authorization')!=='Bearer test-bridge')throw new CloudQueueError('Puente no autorizado.',401);},
-  queue(){return {async getJob(userId,jobId){state.events.push(['job',userId,jobId]);if(userId!==state.owner)throw new CloudQueueError('Solicitud no encontrada.',404);return state.job;}};},
+  queue(){return {async hasSavedVideo(userId,jobId){state.events.push(['saved',userId,jobId]);return state.saved&&userId===state.owner&&jobId===id;},async getJob(userId,jobId){state.events.push(['job',userId,jobId]);if(userId!==state.owner)throw new CloudQueueError('Solicitud no encontrada.',404);return state.job;}};},
   cloudJson:json,
   cloudError(error){return json({error:error instanceof CloudQueueError?error.message:'Operación no disponible.'},error.status||503);},
  };
@@ -38,8 +38,13 @@ function upload({headers={},bytes}={}){
 }
 test('artifact reads authenticate first and refuse other users before touching R2',async()=>{
  const {state,GET}=fixture();state.user=null;assert.equal((await GET()).status,401);assert.deepEqual(state.events,[['auth']]);
- state.events.length=0;state.user='otro';assert.equal((await GET()).status,404);assert.deepEqual(state.events,[['auth'],['job','otro',id]]);
+ state.events.length=0;state.user='otro';assert.equal((await GET()).status,404);assert.deepEqual(state.events,[['auth'],['saved','otro',id],['job','otro',id]]);
  state.events.length=0;state.user='pablo';assert.equal((await GET(undefined,'../private')).status,404);assert.deepEqual(state.events,[['auth']]);
+});
+test('a retained video remains accessible only to its owner after its job is removed',async()=>{
+ const {state,GET}=fixture();state.saved=true;state.job=null;
+ assert.equal((await GET()).status,200);assert.equal(state.events.some(event=>event[0]==='job'),false);
+ state.events.length=0;state.user='otro';assert.equal((await GET()).status,404);assert.equal(state.events.some(event=>event[0]==='head'||event[0]==='get'),false);
 });
 test('only the completed owner job can expose its exactly bound video artifact',async()=>{
  for(const job of [null,{status:'running'},{status:'failed'},{status:'completed',result:{}},{status:'completed',result:{video:{artifactId:otherId}}}]){

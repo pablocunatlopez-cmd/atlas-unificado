@@ -61,15 +61,11 @@ Si el POST del puente funcionó, `evidence` deja de estar vacío. `verdict: pass
 
 ```text
 ATLAS_LIVE_CYCLE_ENABLED=1
+ATLAS_OWNER_USER_ID=<id-autenticado-del-propietario>
 ```
 
-**PC (opcional, endurece reviews)**
-
-```powershell
-$env:ATLAS_ENFORCE_SESSION_LIVE_WORK = "1"
-```
-
-Reinicia Sites y el puente. Comprueba:
+Reinicia Sites y el puente actualizado. La comprobación de consentimiento ya es
+obligatoria; no hay una opción para desactivarla. Comprueba:
 
 ```bash
 curl -sS "https://TU-SITE/api/cloud/session-heartbeat" | grep -i liveCycle
@@ -85,7 +81,7 @@ curl -sS "https://TU-SITE/api/cloud/session-heartbeat" | grep -i liveCycle
 | 403 al POST evidence desde el navegador | Correcto: solo el token de puente escribe |
 | `liveCycleEnabled: false` | Variable de entorno no puesta o Sites no redesplegado |
 | Panel “tiempo de espera” | API lenta o ruta incorrecta |
-| Review en vivo falla con enforce | Opt-in off, pestaña oculta o flag servidor off |
+| Review en vivo rechazada | Propietario no configurado, opt-in off, pestaña oculta, flag servidor off o latido en otro isolate |
 
 ## 6. Qué no validar todavía
 

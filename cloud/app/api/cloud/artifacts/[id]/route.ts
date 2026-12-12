@@ -26,8 +26,12 @@ export async function POST(request:Request,context:Context){
 export async function GET(request:Request,context:Context){
  try{
   const user=await cloudUser(),{id}=await context.params;if(!valid(id))return cloudJson({error:'Archivo no encontrado.'},404);
-  const job=await queue().getJob(user.userId,id) as {status:string;result?:{video?:{artifactId:string}}}|null;
-  if(job?.status!=='completed'||job.result?.video?.artifactId!==id||!env.BUCKET)return cloudJson({error:'El vídeo no está disponible.'},404);
+  const service=queue(),saved=await service.hasSavedVideo(user.userId,id);
+  if(!saved){
+   const job=await service.getJob(user.userId,id) as {status:string;result?:{video?:{artifactId:string}}}|null;
+   if(job?.status!=='completed'||job.result?.video?.artifactId!==id)return cloudJson({error:'El vídeo no está disponible.'},404);
+  }
+  if(!env.BUCKET)return cloudJson({error:'El vídeo no está disponible.'},404);
   const key='videos/'+id,head=await env.BUCKET.head(key);if(!head)return cloudJson({error:'Archivo no encontrado.'},404);
   let range;try{range=byteRange(request.headers.get('range'),head.size);}catch{return new Response(null,{status:416,headers:{'Content-Range':'bytes */'+head.size}});}
   const object=await env.BUCKET.get(key,range?{range:{offset:range.offset,length:range.length}}:undefined);if(!object)return cloudJson({error:'Archivo no encontrado.'},404);

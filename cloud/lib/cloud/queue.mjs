@@ -12,6 +12,7 @@ export class CloudQueueError extends Error {
 }
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_MESSAGES=1000,LEASE_MS=300000;
+export const CONVERSATION_RETENTION_MS=90*24*60*60*1000;
 const active="('queued','running')";
 const RESIDENT_ACTION_PROCESS=Object.freeze({world:'creative',game:'creative',video:'video',lor:'lor',review:'review'});
 const MEMORY_CATEGORIES=new Set(['HECHO','INFERENCIA','HIPOTESIS','METAFORA','REFUTADO','DESCONOCIDO']);
@@ -55,7 +56,7 @@ function contextWindow(rows){
  while(result[0]?.role==='assistant')result.shift();
  return result;
 }
-async function jobId(userId,requestId){
+export async function cloudJobId(userId,requestId){
  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(userId+'\0'+requestId));
  return 'job-'+[...new Uint8Array(digest)].map(value=>value.toString(16).padStart(2,'0')).join('');
 }
@@ -65,13 +66,45 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
  const all=async(sql,...values)=>(await statement(sql,...values).all()).results||[];
  async function ownedConversation(userId,id){
   if(!validId(id))fail('Conversación no encontrada.',404);
-  const row=await one('SELECT id,title,updated_at FROM cloud_conversations WHERE id=? AND user_id=?',id,userId);
+  const row=await one('SELECT id,title,updated_at FROM cloud_conversations WHERE id=? AND user_id=? AND updated_at>?',id,userId,now()-CONVERSATION_RETENTION_MS);
   if(!row)fail('Conversación no encontrada.',404);return row;
  }
  async function ownedJob(userId,id){
   if(typeof id!=='string'||!/^job-[a-f0-9]{64}$/.test(id))fail('Solicitud no encontrada.',404);
-  const row=await one('SELECT * FROM cloud_jobs WHERE id=? AND user_id=?',id,userId);
+  const row=await one('SELECT j.* FROM cloud_jobs j JOIN cloud_conversations c ON c.id=j.conversation_id WHERE j.id=? AND j.user_id=? AND c.user_id=? AND c.updated_at>?',id,userId,userId,now()-CONVERSATION_RETENTION_MS);
   if(!row)fail('Solicitud no encontrada.',404);return row;
+ }
+ async function savedVideos(userId,offset=0){
+  if(!Number.isSafeInteger(offset)||offset<0||offset>1000000)fail('Página de vídeos no válida.');
+  const rows=await all('SELECT id,created_at FROM saved_videos WHERE user_id=? ORDER BY created_at DESC,id LIMIT 101 OFFSET ?',userId,offset);
+  return {videos:rows.slice(0,100).map(row=>({id:row.id,createdAt:new Date(row.created_at).toISOString(),url:'/api/cloud/artifacts/'+row.id})),nextOffset:rows.length>100?offset+100:null};
+ }
+ async function hasSavedVideo(userId,id){
+  if(typeof id!=='string'||!/^job-[a-f0-9]{64}$/.test(id))return false;
+  return !!await one('SELECT id FROM saved_videos WHERE id=? AND user_id=?',id,userId);
+ }
+ async function expireConversations(){
+  const at=now(),cutoff=at-CONVERSATION_RETENTION_MS;
+  const eligible=`id=? AND updated_at<=? AND NOT EXISTS (SELECT 1 FROM cloud_jobs j WHERE j.conversation_id=cloud_conversations.id AND j.status='running' AND j.lease_until>=?)`;
+  const rows=await all(`SELECT id FROM cloud_conversations WHERE updated_at<=? AND NOT EXISTS
+   (SELECT 1 FROM cloud_jobs j WHERE j.conversation_id=cloud_conversations.id AND j.status='running' AND j.lease_until>=?)
+   ORDER BY updated_at,id LIMIT 50`,cutoff,at);
+  let deleted=0;
+  for(const row of rows){
+   const guard=`EXISTS (SELECT 1 FROM cloud_conversations WHERE ${eligible})`;
+   const args=[row.id,cutoff,at];
+   const batch=await db.batch([
+    statement(`INSERT OR IGNORE INTO saved_videos(id,user_id,created_at)
+     SELECT id,user_id,created_at FROM cloud_jobs WHERE conversation_id=? AND kind='video' AND status='completed'
+     AND CASE WHEN json_valid(result) THEN json_extract(result,'$.video.artifactId')=id ELSE 0 END AND ${guard}`,row.id,...args),
+    statement(`DELETE FROM lia_memories WHERE source_message_id IN (SELECT id FROM cloud_messages WHERE conversation_id=?) AND ${guard}`,row.id,...args),
+    statement(`DELETE FROM cloud_messages WHERE conversation_id=? AND ${guard}`,row.id,...args),
+    statement(`DELETE FROM cloud_jobs WHERE conversation_id=? AND ${guard}`,row.id,...args),
+    statement(`DELETE FROM cloud_conversations WHERE ${eligible}`,...args),
+   ]);
+   deleted+=Number(batch.at(-1)?.meta?.changes??batch.at(-1)?.changes??0);
+  }
+  return {scanned:rows.length,deleted};
  }
  async function residentWorldState(residentId){
   if(!isResidentId(residentId))fail('Habitante no válido.',404);
@@ -127,7 +160,7 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
   if(!input||typeof input.message!=='string'||!input.message.trim()||input.message.length>6000)fail('Escribe entre 1 y 6000 caracteres.');
   if(!validId(input.requestId))fail('El identificador de la solicitud no es válido.');
   if(input.conversationId!==undefined&&!validId(input.conversationId))fail('El identificador de la conversación no es válido.');
-  const kind=input.kind??'chat';if(!['chat','world','game','video','lor','review'].includes(kind))fail('Herramienta no disponible.');
+  const kind=input.kind??'chat';if(!['chat','world','game','video','lor','review','research'].includes(kind))fail('Herramienta no disponible.');
   const residentId=input.worldResidentId;
   if(residentId!==undefined&&!isResidentId(residentId))fail('Habitante no válido para esta conversación.');
   const residentProfile=residentId===undefined?null:residentObservationContext(residentId,[]);
@@ -136,7 +169,7 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
   const baseParameters=kind==='video'?{frames:input.parameters?.frames??17,steps:input.parameters?.steps??5,fps:8,width:480,height:272}:{};
   let parameters=baseParameters;
   if(kind==='video'&&(![17,33,49,65,81].includes(parameters.frames)||!Number.isInteger(parameters.steps)||parameters.steps<5||parameters.steps>30))fail('La duración o los pasos de vídeo exceden los límites.');
-  const message=input.message.trim(),id=await jobId(userId,input.requestId),at=now();
+  const message=input.message.trim(),id=await cloudJobId(userId,input.requestId),at=now();
   const sameParameters=row=>{
    const saved=JSON.parse(row.parameters||'{}'),savedResidentId=saved.worldContext?.residentId??undefined;
    delete saved.worldContext;
@@ -186,11 +219,13 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
   return {online:!!row&&now()-row.last_seen<45000,modelName:row?.model_name||'Qwen local',lastSeen:row?new Date(row.last_seen).toISOString():null,capabilities,sessionRequired:true,inference:'GPU del PC del propietario; no alojada en GitHub'};
  }
  async function conversations(userId){
-  const rows=await all('SELECT id,title,updated_at FROM cloud_conversations WHERE user_id=? ORDER BY updated_at DESC,id LIMIT 100',userId);
+  const rows=await all('SELECT id,title,updated_at FROM cloud_conversations WHERE user_id=? AND updated_at>? ORDER BY updated_at DESC,id LIMIT 100',userId,now()-CONVERSATION_RETENTION_MS);
   return {conversations:rows.map(row=>({id:row.id,title:row.title,updatedAt:new Date(row.updated_at).toISOString()}))};
  }
  async function conversation(userId,id){
-  const row=await ownedConversation(userId,id);
+  if(!validId(id))fail('Conversación no encontrada.',404);
+  const at=now(),row=await statement('UPDATE cloud_conversations SET updated_at=MAX(updated_at,?) WHERE id=? AND user_id=? AND updated_at>? RETURNING id,title,updated_at',at,id,userId,at-CONVERSATION_RETENTION_MS).first();
+  if(!row)fail('Conversación no encontrada.',404);
   const messages=await all('SELECT id,role,content,created_at FROM cloud_messages WHERE conversation_id=? ORDER BY rowid LIMIT 1000',id);
   const pending=await one(`SELECT id,status FROM cloud_jobs WHERE conversation_id=? AND user_id=? AND status IN ${active} ORDER BY created_at DESC LIMIT 1`,id,userId);
   const completed=await all(`SELECT j.id,j.result FROM cloud_jobs j
@@ -244,8 +279,8 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
   await heartbeat(input);const at=now(),leaseToken=uuid();
   await statement("UPDATE cloud_jobs SET status='failed',error='El motor local no pudo terminar tras dos intentos.',lease_token=NULL,lease_until=0,updated_at=? WHERE status='running' AND lease_until<? AND attempts>=2",at,at).run();
   const row=await statement(`UPDATE cloud_jobs SET status='running',lease_token=?,lease_until=?,agent_id=?,attempts=attempts+1,updated_at=?
-   WHERE id=(SELECT id FROM cloud_jobs WHERE (status='queued' OR (status='running' AND lease_until<?)) AND attempts<2 ORDER BY created_at,id LIMIT 1)
-   AND (status='queued' OR (status='running' AND lease_until<?)) RETURNING id,conversation_id,question,internet,kind,parameters`,leaseToken,at+LEASE_MS,input.agentId,at,at,at).first();
+   WHERE id=(SELECT j.id FROM cloud_jobs j JOIN cloud_conversations c ON c.id=j.conversation_id WHERE (j.status='queued' OR (j.status='running' AND j.lease_until<?)) AND j.attempts<2 AND c.updated_at>? ORDER BY j.created_at,j.id LIMIT 1)
+   AND (status='queued' OR (status='running' AND lease_until<?)) RETURNING id,conversation_id,question,internet,kind,parameters`,leaseToken,at+LEASE_MS,input.agentId,at,at,at-CONVERSATION_RETENTION_MS,at).first();
   if(!row)return {job:null};
   const messages=await all('SELECT role,content FROM cloud_messages WHERE conversation_id=? ORDER BY rowid DESC LIMIT 15',row.conversation_id);
   let transport=contextWindow(messages);
@@ -376,5 +411,5 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
   const rows=await all('SELECT id,process_id,state,phase,text,at,created_at FROM resident_memories WHERE resident_id=? ORDER BY created_at DESC,id LIMIT ?',residentId,RESIDENT_MEMORY_LIMIT);
   return {residentId,memories:rows.map(row=>({id:row.id,processId:row.process_id,state:row.state,phase:row.phase||null,text:row.text,at:row.at,observedAt:new Date(row.created_at).toISOString()})),worldState:await residentWorldState(residentId)};
  }
- return {enqueue,status,conversations,conversation,conversationExecutionEvents,getJob,cancel,heartbeat,claim,complete,fail:failJob,observeResidentEvents,observeResidentWorldEvents,residentMemories,saveConversationMemory,deleteConversationMemory};
+ return {enqueue,status,conversations,conversation,conversationExecutionEvents,getJob,cancel,heartbeat,claim,complete,fail:failJob,observeResidentEvents,observeResidentWorldEvents,residentMemories,saveConversationMemory,deleteConversationMemory,savedVideos,hasSavedVideo,expireConversations};
 }

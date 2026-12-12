@@ -6,18 +6,16 @@ import {
 } from '../../../../lib/session-heartbeat';
 import {listRecentHeartbeats, rememberHeartbeat} from '../../../../lib/session-heartbeat-store';
 import {liveCycleNote, readLiveCycleFlag} from '../../../../lib/live-cycle-flag';
+import {getChatGPTUser} from '../../../chatgpt-auth';
+import {allowedOrigin} from '../../../../lib/server-state';
+import {isAtlasOwner} from '../../../../lib/cloud/owner-auth.mjs';
+import {env} from 'cloudflare:workers';
 
 export const dynamic = 'force-dynamic';
 
 function resolveLiveCycleEnabled(): boolean {
   try {
-    // Cloudflare Workers / Sites may inject bindings on process.env or a global env.
-    // Prefer process.env so local Next and CI behave the same.
-    return readLiveCycleFlag(
-      typeof process !== 'undefined' && process.env
-        ? (process.env as Record<string, unknown>)
-        : null,
-    );
+    return readLiveCycleFlag(env as unknown as Record<string, unknown>);
   } catch {
     return false;
   }
@@ -33,10 +31,14 @@ export async function GET() {
     activeSessions: recent.filter((row) => row.allowsWork).length,
     recent,
     note: liveCycleNote(liveCycleEnabled),
-  });
+  },{headers:{'Cache-Control':'private, no-store'}});
 }
 
 export async function POST(request: Request) {
+  const ownerId=(env as unknown as {ATLAS_OWNER_USER_ID?:string}).ATLAS_OWNER_USER_ID;
+  if (!isAtlasOwner(await getChatGPTUser(),ownerId) || !allowedOrigin(request)) {
+    return NextResponse.json({ok:false,error:'not_authorized',note:'El trabajo en vivo requiere la cuenta propietaria autorizada.'},{status:403});
+  }
   let body: unknown = null;
   try {
     body = await request.json();

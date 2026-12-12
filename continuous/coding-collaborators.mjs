@@ -11,7 +11,7 @@ export function createCodingCollaborators({directory,agent,smolAgent,buildNative
  const adapters={aider:agent,smolagents:smolAgent},names={native:'Atlas native',aider:'Aider',smolagents:'smolagents'};
  const working=new Set();
  let initialized,metrics;const file=path.join(directory,'coding-agents.json'),writer=createQueuedJsonWriter({directory});
- const empty=()=>({attempts:0,passed:0,failed:0,cancelled:0,totalMs:0});
+ const empty=()=>({attempts:0,passed:0,failed:0,cancelled:0,totalMs:0,responsesReceived:0});
  const clean=value=>{const result=Object.fromEntries(Object.keys(empty()).map(key=>[key,Number.isSafeInteger(value?.[key])&&value[key]>=0?value[key]:0]));result.passed=Math.min(result.attempts,result.passed);result.failed=Math.min(result.attempts-result.passed,result.failed);return result;};
  async function init(){if(!initialized)initialized=(async()=>{
   await fs.mkdir(directory,{recursive:true});let saved;try{saved=JSON.parse(await fs.readFile(file,'utf8'));}catch(error){if(error.code!=='ENOENT')throw error;saved={};}
@@ -20,7 +20,7 @@ export function createCodingCollaborators({directory,agent,smolAgent,buildNative
  }) ();await initialized;}
  const save=()=>writer.write('coding-agents.json',metrics);
  const score=(record,group)=>record.attempts===0?Infinity:(record.passed+1)/(record.attempts+2)+Math.sqrt(2*Math.log(2+Object.keys(names).reduce((n,key)=>n+group[key].attempts,0))/(record.attempts+1))-Math.min(.15,record.totalMs/record.attempts/600000*.15);
- async function status(){await init();const result={};for(const [name,adapter] of Object.entries(adapters)){const installed=await adapter?.status().catch(()=>({installed:false,ready:false}));result[name]={installed:installed?.installed===true,ready:installed?.ready===true,busy:working.has(name)||installed?.busy===true,inferenceVerified:installed?.inferenceVerified===true,...metrics[name]};}return {...result,native:{installed:true,ready:true,busy:working.has('native'),inferenceVerified:metrics.native.attempts>0,...metrics.native},taskMetrics:structuredClone(metrics.taskMetrics),measurementScope:'builder-contracts',independentModels:0,selection:'Contratos del constructor por familia de tarea, coste observado y exploración acotada; todos usan Qwen local. La confirmación y promoción final se comprueban aparte. El historial global se conserva sin inventar resultados por tarea.'};}
+ async function status(){await init();const result={};for(const [name,adapter] of Object.entries(adapters)){const installed=await adapter?.status().catch(()=>({installed:false,ready:false}));result[name]={installed:installed?.installed===true,ready:installed?.ready===true,busy:working.has(name)||installed?.busy===true,inferenceVerified:installed?.inferenceVerified===true,...metrics[name]};}return {...result,native:{installed:true,ready:true,busy:working.has('native'),inferenceVerified:false,...metrics.native},taskMetrics:structuredClone(metrics.taskMetrics),measurementScope:'builder-contracts',independentModels:0,selection:'Contratos del constructor por familia de tarea, coste observado y exploración acotada; todos usan Qwen local. La confirmación y promoción final se comprueban aparte. El historial global se conserva sin inventar resultados por tarea.'};}
  async function build(task,key,cases,generate,options={}){
   await init();const signal=options.signal,availability=await status();
   let referenceContext='',sourceReferences=[],referenceErrors=[],referenceContextProvided=false;
@@ -33,6 +33,7 @@ export function createCodingCollaborators({directory,agent,smolAgent,buildNative
   const provider=candidates.includes(options.provider)?options.provider:candidates.reduce((best,name)=>score(group[name],group)>score(group[best],group)?name:best);
   const selectionEvidence=candidates.map(id=>({id,attempts:group[id].attempts,passed:group[id].passed,failed:group[id].failed,meanMs:group[id].attempts?Math.round(group[id].totalMs/group[id].attempts):null,exploration:group[id].attempts===0,score:Number.isFinite(score(group[id],group))?score(group[id],group):null}));
   const measure=(kind,elapsedMs=0)=>{for(const stat of taskId?[metrics[provider],group[provider]]:[metrics[provider]]){if(kind==='cancelled')stat.cancelled++;else{stat.attempts++;stat[kind]++;stat.totalMs+=Math.round(elapsedMs);}}};
+  const measureResponse=()=>{for(const stat of taskId?[metrics[provider],group[provider]]:[metrics[provider]])stat.responsesReceived++;};
   const started=now();let record,measured=false;
   working.add(provider);
   try{
@@ -41,11 +42,14 @@ export function createCodingCollaborators({directory,agent,smolAgent,buildNative
     const feedback=previous&&typeof input.messages.at(-1)?.content==='string'?input.messages.at(-1).content.slice(-3000):'';
     referenceContextProvided=referenceContext.length>0;
     const candidate=await adapters[provider].buildCandidate({task,currentCode:previous,contract:cases,name:options.name,referenceContext,repairContext:feedback},{signal});
+    if(typeof candidate?.code==='string'&&candidate.code.trim())measureResponse();
     return {answer:candidate.code,model:'atlas-local'};
    }:async(input,...args)=>{
     let next=input;const first=input.messages?.findIndex(message=>message.role==='user')??-1;
     if(referenceContext&&first>=0&&input.messages[first].content.length+referenceContext.length+2<=6000&&input.messages.reduce((sum,message)=>sum+message.content.length,0)+referenceContext.length+2<=24000){next={...input,messages:input.messages.map((message,index)=>index===first?{...message,content:message.content+'\n\n'+referenceContext}:message)};referenceContextProvided=true;}
-    return (generate||chat)(next,...args);
+    const response=await (generate||chat)(next,...args);
+    if(typeof response?.answer==='string'&&response.answer.trim())measureResponse();
+    return response;
    };
    record=await buildNative(task,key,cases,generator,{...options,format:provider!=='native'?'code':options.format});
    const elapsedMs=Math.max(0,now()-started);measured=true;measure(record.passed===true?'passed':'failed',elapsedMs);await save();

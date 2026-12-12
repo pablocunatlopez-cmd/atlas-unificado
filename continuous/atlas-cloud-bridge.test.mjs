@@ -9,6 +9,7 @@ test('self-review enqueues a real coordinator action and publishes only measured
  for(const accepted of [true,false]){
   const actions=[],local=[];
   const request=async(url,options={})=>{
+   if(url===siteUrl+'api/cloud/session-heartbeat')return Response.json({liveCycleEnabled:true,recent:[{allowsWork:true,ageMs:0,at:new Date().toISOString()}]});
    if(url===siteUrl+'api/cloud/bridge'){const input=JSON.parse(options.body);actions.push(input);return Response.json(input.action==='claim'?{job:{id:'job-review',leaseToken:'lease',kind:'review',messages:[{role:'user',content:'Mejórate'}]}}:{ok:true});}
    local.push(url);
    if(url.endsWith('/chat/health'))return Response.json({ready:true});
@@ -21,6 +22,21 @@ test('self-review enqueues a real coordinator action and publishes only measured
   assert.equal(local.filter(url=>url.endsWith('/autonomy/run')).length,1);assert.equal(local.some(url=>/\/stop|\/chat\/message/.test(url)),false);
   const done=actions.find(item=>item.action==='complete');
   if(accepted){assert.match(done.result.answer,/12 experiencias y 1 cambio aceptado/);assert.match(done.result.answer,/no significa que ya haya mejorado/);assert.doesNotMatch(JSON.stringify(done),/private hypothesis/);}else assert.equal(done,undefined);
+ }
+});
+test('review fails closed without a fresh opted-in session and never calls the coordinator',async()=>{
+ for(const payload of [{liveCycleEnabled:false,recent:[{allowsWork:true,ageMs:0}]},{liveCycleEnabled:true,recent:[]},null]){
+  const actions=[],calls=[];
+  const request=async(url,options={})=>{
+   calls.push(url);
+   if(url.endsWith('/chat/health'))return Response.json({ready:true});
+   if(url===siteUrl+'api/cloud/session-heartbeat')return payload?Response.json(payload):new Response('',{status:503});
+   if(url===siteUrl+'api/cloud/bridge'){const input=JSON.parse(options.body);actions.push(input);return Response.json(input.action==='claim'?{job:{id:'job-review',leaseToken:'lease',kind:'review',messages:[]}}:{ok:true});}
+   return Response.json({});
+  };
+  assert.equal((await createCloudBridge({siteUrl,token,request}).tick()).status,'skipped_review');
+  assert.equal(calls.some(url=>url.endsWith('/autonomy/run')),false);
+  assert.deepEqual(actions.map(action=>action.action),['claim','fail']);
  }
 });
 test('outbound bridge gives cloud only safe result and forces local shared privacy mode',async()=>{
@@ -41,6 +57,20 @@ test('outbound bridge gives cloud only safe result and forces local shared priva
  const local=requests.find(item=>item.url.endsWith('/chat/message'));
  assert.equal(JSON.parse(local.options.body).sharedSession,true);assert.equal(local.options.headers.Authorization,undefined);
  assert.equal(requests.find(item=>item.url.startsWith(siteUrl)).options.redirect,'error');
+});
+test('research contrasts use only primary local JSON inference without tools or external models',async()=>{
+ let localInput;const actions=[];
+ const request=async(url,options={})=>{
+  if(url.endsWith('/chat/health'))return Response.json({ready:true});
+  if(url.endsWith('/chat/'))return new Response('<meta name="atlas-token" content="aa">');
+  if(url.endsWith('/chat/message')){localInput=JSON.parse(options.body);return Response.json({answer:'{"claims":[],"unknowns":["Sin evidencia"]}',model:'atlas-local',modelName:'Qwen local'});}
+  if(url===siteUrl+'api/cloud/bridge'){const input=JSON.parse(options.body);actions.push(input);return Response.json(input.action==='claim'?{job:{id:'job-1',leaseToken:'lease',kind:'research',internet:true,messages:[{role:'user',content:'Fuentes'}]}}:{ok:true});}
+  return Response.json({});
+ };
+ assert.equal((await createCloudBridge({siteUrl,token,request}).tick()).status,'completed');
+ assert.equal(localInput.sharedSession,true);assert.equal(localInput.primaryOnly,true);assert.equal(localInput.json,true);
+ assert.equal(localInput.external,false);assert.equal(localInput.tools,false);assert.equal(localInput.internet,false);
+ assert.ok(actions.some(action=>action.action==='complete'));
 });
 test('bridge sends bounded shared provenance without source contents or private metadata',async()=>{
  const actions=[];

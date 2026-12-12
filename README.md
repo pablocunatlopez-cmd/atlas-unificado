@@ -22,9 +22,31 @@ Las variables opcionales `ATLAS_LAB_PYTHON` y `ATLAS_GAMES_ROOT` seleccionan el 
 
 ## Nube y móvil
 
-GitHub almacena y comparte código; no ejecuta este servidor ni ofrece una GPU para Qwen. `cloud/` contiene la interfaz Sites/Vinext y la cola D1, con inicio de sesión y conversaciones separadas por usuario. El proceso `continuous/atlas-cloud-bridge.mjs` consulta esa cola mediante HTTPS y solicita sesiones compartidas al Qwen del PC, sin enviar documentos ni memoria privada. Un navegador móvil no necesita la IP del ordenador; usa la URL publicada del Site. No se abre el puerto administrativo `8788` a Internet.
+GitHub almacena y comparte código; no ejecuta este servidor ni ofrece una GPU para Qwen. `cloud/` contiene la interfaz Sites/Vinext y la cola D1, con inicio de sesión y conversaciones separadas por usuario. El proceso `continuous/atlas-cloud-bridge.mjs` consulta esa cola mediante HTTPS y envía al Qwen del PC el mensaje y el contexto asociado de la conversación, incluidas las memorias que el usuario haya decidido incluir. Un navegador móvil no necesita la IP del ordenador; usa la URL publicada del Site. No se abre el puerto administrativo `8788` a Internet.
 
 El PC, su modelo y el puente deben permanecer encendidos para responder. Configura `ATLAS_BRIDGE_TOKEN` en el alojamiento y guarda el mismo valor únicamente en el archivo local ignorado `continuous/data/cloud-bridge.key`. Su compañero `cloud-bridge.json` declara el origen HTTPS del Site. `Start-Cloud-Bridge.ps1` y el supervisor inician el puente solo cuando existen esos archivos. No copies claves de la instalación original. Consulta `cloud/README.md` para compilación, migraciones y límites.
+
+El historial del chat se guarda en la nube. Las conversaciones caducan tras
+90 días sin abrirlas ni enviar o recibir mensajes; dejan de estar accesibles y
+la limpieza diaria configurada elimina sus mensajes, solicitudes y memorias
+vinculadas. El borrado físico requiere desplegar la migración y configurar la
+tarea; no se ha verificado en el alojamiento real. Los vídeos terminados y los
+proyectos se conservan, como también pueden conservarse copias en proyectos,
+instantáneas de otras conversaciones o copias de seguridad del proveedor.
+No hay botón de borrado de conversaciones en la interfaz actual.
+
+El PC recibe el mensaje y una ventana acotada de la conversación para
+responder. Las memorias seleccionadas pueden borrarse por separado, sin borrar
+los mensajes ni necesariamente sus instantáneas anteriores. No invites a
+terceros hasta comprobar la retención, el borrado y el aislamiento en el
+despliegue real. Sigue [la guía de retención](docs/CHAT_RETENTION.md).
+
+La investigación compartida y las revisiones remotas requieren configurar
+`ATLAS_OWNER_USER_ID`; las revisiones requieren además consentimiento activo
+del propietario y el ciclo habilitado. Las tareas de investigación programadas
+necesitan una credencial independiente; ver [autonomía](cloud/docs/autonomy.md)
+y [trabajo en vivo](continuous/SESSION_LIVE_WORK.md). Estas condiciones fallan
+cerradas si falta configuración.
 
 El observatorio `/actividad/` muestra los procesos, las fechas de revisión, los constructores y el catálogo público verificado. Consulta el estado cada diez segundos y deja de confirmar conexión cuando la señal caduca. Conserva el último informe con una etiqueta explícita; los contadores locales y las herramientas públicas son datos distintos. Los ejemplos del catálogo se preparan en el chat y requieren que el usuario los envíe.
 
@@ -55,3 +77,6 @@ La inferencia usa el hardware que aloje llama.cpp. Los prototipos no acreditan c
 ## Distribución y dependencias
 
 Las dependencias npm se fijan a las versiones usadas en el proyecto. Three.js y QuickJS conservan sus propias licencias. Los módulos fuente de Three.js reutilizados por la casa desde ERAS incluyen su aviso MIT; la procedencia se documenta en `cloud/lib/house/ERAS_PROVENANCE.md`. Los pesos de terceros tienen condiciones independientes. No se asigna aquí una licencia nueva a código importado cuya titularidad deba revisar el propietario. El manifiesto `docs/source-export-manifest.json` registra los archivos copiados, adaptaciones y exclusiones; no es una auditoría jurídica.
+
+Este repositorio no declara una licencia general para su código propio; el
+propietario debe decidirla antes de prometer condiciones de reutilización.

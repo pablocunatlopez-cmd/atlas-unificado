@@ -96,8 +96,8 @@ export default function SessionHeartbeatStatus({bridgeOnline = true}: {bridgeOnl
             Intención de trabajo en vivo
           </h2>
           <p style={{fontSize: 13, lineHeight: 1.8, color: '#9cafa0', maxWidth: 520}}>
-            El opt-in solo registra latidos mientras la pestaña está visible. El servidor sigue con el ciclo desactivado:
-            no reclama tareas ni mejora Lía por sí solo (contrato v{SESSION_HEARTBEAT_VERSION}).
+            El opt-in solo registra latidos de la cuenta propietaria mientras la pestaña está visible.
+            No inicia tareas por sí solo (contrato v{SESSION_HEARTBEAT_VERSION}).
           </p>
         </div>
         <LiveWorkOptIn bridgeOnline={bridgeOnline} room="actividad" />

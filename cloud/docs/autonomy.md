@@ -1,7 +1,8 @@
 # Atlas: investigación pública y mejora acotada
 
 Proyecto: `appgprj_6acdbbc1ce80819192cfb514a4cd474f`.
-Se preserva acceso exclusivo del propietario. No ampliar audiencia sin sustituir la autorización del actualizador compartido.
+La investigación compartida solo admite la cuenta configurada como propietaria
+o un servicio con credencial específica. Sin configuración, falla cerrado.
 
 ## Qué ejecuta
 
@@ -15,11 +16,49 @@ El perfil candidato `focused` añade una bonificación por frase exacta en el t�
 
 La base D1 separa control, ejecuciones y versiones de fuentes. El arrendamiento temporal impide ejecutar dos ciclos a la vez; una revisión optimista y un batch atómico impiden que un proceso antiguo guarde por encima de una pausa/cambio posterior. El request ID único permite reintentar la misma llamada sin duplicarla. No se borran ejecuciones ni fuentes al llenar una pantalla; las vistas cargan las últimas 18, y el chat consulta un conjunto acotado de 120 versiones. La exportación desde la interfaz contiene solo los registros visibles, no la base completa.
 
+Cada intento puede abrirse como una ficha mediante su enlace en Investigación.
+El enlace permite volver a intentos fuera de los últimos 18 y solo funciona para
+la cuenta propietaria. La ficha muestra extractos guardados, accesos fallidos y
+límites, no afirmaciones contrastadas automáticamente. Los intentos nuevos
+también enlazan textos repetidos sin contarlos como novedad; muestran la primera
+procedencia conservada de ese texto, que puede diferir de la URL consultada de
+nuevo. En intentos anteriores no se pueden reconstruir esas referencias repetidas.
+La huella es del extracto, no del commit de un repositorio. Al investigar una
+URL de GitHub, Atlas intenta resolver mediante su API pública el commit de la
+rama por defecto o el SHA completo indicado en la URL y guarda el resultado o
+el fallo. Las ramas indicadas por nombre en la ruta no se resuelven todavía.
+Resolver el commit no demuestra que se haya leído o probado ese código: la
+lectura web ocurre por separado y podría no corresponder al commit resuelto.
+
+El propietario puede solicitar un contraste provisional desde la ficha. Se
+envían la pregunta y hasta tres extractos recortados al modelo principal del PC
+(habitualmente Qwen), sin herramientas, búsqueda adicional, modelos externos
+ni cambio automático a otro modelo. La solicitud y la respuesta se guardan en
+una conversación cloud y siguen su retención de 90 días. El expediente conserva
+el identificador de solicitud; si la conversación caduca, se puede solicitar
+de nuevo el contraste.
+
+El modelo propone afirmaciones, relaciones con fuentes y dudas. Atlas exige
+JSON válido y comprueba que cada cita sea una cadena literal incluida en el
+extracto enviado; si falla, no presenta el borrador y permite reintentar. Esto
+no comprueba que la cita respalde la afirmación, que las fuentes sean
+independientes o fiables, ni que la conclusión sea verdadera. Una sola fuente
+no es corroboración. Refutación muestra el estado, las propuestas y lo que
+queda sin demostrar, con enlace a las citas de la ficha.
+
 ## Ejecución sin navegador
 
 El endpoint `GET /api/autonomy` devuelve estado, historial reciente y el contrato de actualización. `POST /api/autonomy` con `{"action":"run","trigger":"schedule","requestId":"scheduled:<UTC YYYY-MM-DDTHH>"}` ejecuta un ciclo de la agenda guardada. No se envían consulta, URL, historial o memoria privada desde la tarea. `enabled:false` devuelve una pausa sin ejecutar un ciclo. El endpoint funciona mientras la web está cerrada.
 
-La tarea vinculada obtiene el Site mediante Sites `get_site`, verifica que sigue siendo exclusivamente del propietario y usa su `current_live_url`. Si Sites proporciona `siwc_bypass_bearer_token`, envía `OAI-Sites-Authorization: Bearer <token>` solo a ese origen. El token va en memoria/stdin: nunca en argumentos de shell, archivos, salida ni instrucciones guardadas. La autorización de servicio la valida y consume Sites dispatch; no representa a un visitante. Sin acceso soportado, registrar el bloqueo y no cambiar el acceso de la web.
+Configura en el Worker `ATLAS_OWNER_USER_ID` con el ID autenticado del
+propietario. Para la tarea programada configura además un secreto independiente
+`ATLAS_RESEARCH_SERVICE_TOKEN` (32–200 caracteres alfanuméricos, `_` o `-`) y
+envíalo como `Authorization: Bearer ...` al origen HTTPS del Site. Si Sites
+exige también `OAI-Sites-Authorization`, es una credencial distinta: el acceso
+de Sites no sustituye al token de investigación. No expongas ninguna credencial
+en URLs, argumentos, logs ni archivos versionados. Las tareas antiguas sin el
+nuevo token dejarán de funcionar hasta actualizar su configuración; si no
+pueden guardar el secreto de forma segura, mantenlas desactivadas.
 
 Verificar primero GET, ejecutar un único POST con ID estable por hora UTC y releer GET para encontrar el mismo `run.id`. Reutilizar el ID ante una respuesta incierta, consultar antes de reintentar y no producir un segundo ciclo. Ante BUSY, conservar el intento existente. Una pausa puede invalidar un ciclo en vuelo, sin sobrescribir el estado nuevo. No volver a publicar en las ejecuciones habituales, no avanzar Q y no enviar mensajes a terceros.
 

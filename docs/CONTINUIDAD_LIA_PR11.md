@@ -82,11 +82,40 @@ cloud correctas, TypeScript y compilación correctos, y lint sin errores con
 `--quiet`. La prueba del barrio ejecuta un plan validado con ocho objetos
 adicionales en un runtime simulado y comprueba la recogida y el reinicio.
 
-El workflow `.github/workflows/atlas-tests.yml` comprueba sintaxis, pruebas raíz
-y tres archivos de pruebas cloud concretos; **no** ejecuta el lint, TypeScript,
-el build ni toda la suite cloud. Se lanzó con `workflow_dispatch`; su éxito no
-demuestra que los checks automáticos del PR estén aprobados. Revisa los checks
-del SHA actual por separado.
+El workflow `.github/workflows/atlas-tests.yml` se amplió para ejecutar la suite
+cloud completa (`node scripts/test-cloud.mjs`), TypeScript y el build además de
+las pruebas raíz. No ejecuta lint. El resultado histórico de `workflow_dispatch`
+no demuestra que los checks automáticos del PR ni los workflows actuales estén
+aprobados: revisa los checks del SHA actual por separado.
+
+## Continuidad: privacidad y chat móvil
+
+En la rama `atlas-private-chat-hardening` se prepararon controles de propietario
+y consentimiento para investigación y revisiones, retención de conversaciones,
+conservación de vídeos y métricas diferenciadas del constructor. Consulta
+`docs/CHAT_RETENTION.md` antes de desplegar o activar la limpieza: requiere
+migración y configuración, y permanece omitida hasta establecer explícitamente
+`ATLAS_RETENTION_ENABLED=true` en Actions.
+
+Con Node 22.20 se ejecutaron 1.257 pruebas raíz correctas (9 omitidas), 255
+pruebas cloud correctas, tipos, lint con `--quiet` y compilación. Las pruebas
+cloud aplican las migraciones a SQLite local; no prueban D1 desplegado. Consulta
+`git status` para comprobar los cambios locales antes de continuar.
+
+La ficha de investigación recupera una ejecución y sus extractos por enlace
+privado, incluso fuera de los 18 intentos recientes. Al recibir una URL compatible
+de GitHub intenta resolver el commit sin afirmar que ese código se haya leído o
+probado. El propietario puede solicitar un contraste provisional al modelo
+principal local: las citas se verifican literalmente contra extractos enviados,
+pero su significado y la independencia de las fuentes no quedan verificados.
+Refutación muestra los últimos expedientes y sus propuestas; véase
+`cloud/docs/autonomy.md` para los límites y la retención del chat.
+
+Quedan pendientes el recorrido real desde navegador móvil con dos cuentas,
+puente y Qwen, la prueba de Windows limpio, la comprobación de Actions del SHA
+publicado y comprobar el contraste con Qwen real y revisión humana. No se
+ha configurado ni activado la limpieza real, y las pruebas simuladas no demuestran
+inferencia real.
 
 ## Discrepancia de continuidad resuelta
 

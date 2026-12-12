@@ -24,7 +24,7 @@ export function publicBridgeCapabilities(input){
   video:{ready:status?.ready===true,openfieldInstalled:status?.openfield?.sourceInstalled===true,nativeOpenfieldReady:status?.openfield?.nativeVideoReady===true,provider:'wan21-comfy',downloadedBytes:boundedBytes(models.reduce((sum,item)=>sum+boundedBytes(item?.downloadedBytes),0)),totalBytes:boundedBytes(models.reduce((sum,item)=>sum+boundedBytes(item?.expectedBytes),0))},
   gpuMode:input?.gpuMode==='training'?'training':input?.busy===true||input?.gpuMode==='video'?'video':'chat',processTelemetry:sanitizeProcessTelemetry(input?.processTelemetry)};
 }
-export function createCloudBridge({siteUrl,token,request=fetch,onState=()=>{},localBase='http://127.0.0.1:8788',sleep=pause,signal,heartbeatMs=12000,enforceSessionLiveWork=false}={}){
+export function createCloudBridge({siteUrl,token,request=fetch,onState=()=>{},localBase='http://127.0.0.1:8788',sleep=pause,signal,heartbeatMs=12000}={}){
  const site=new URL(siteUrl);
  if(site.protocol!=='https:'||site.username||site.password||site.search||site.hash||site.pathname!=='/')throw Error('La dirección de nube debe ser un origen HTTPS.');
  if(typeof token!=='string'||!/^[A-Za-z0-9_-]{32,200}$/.test(token))throw Error('Clave de puente inválida.');
@@ -61,8 +61,8 @@ export function createCloudBridge({siteUrl,token,request=fetch,onState=()=>{},lo
    jobSignal.throwIfAborted();
   }
  }
- async function chat(messages,jobSignal,{json=false,internet=false,creativeMode=null,residentContext=null}={}){
-  const response=await localPost('/chat/message',{messages,sharedSession:true,internet:internet===true,tools:false,external:false,...(residentContext?{residentContext}:{}),...(json?{json:true}:{}),...(['world','game'].includes(creativeMode)?{creativeMode}:{})},jobSignal);
+ async function chat(messages,jobSignal,{json=false,internet=false,primaryOnly=false,creativeMode=null,residentContext=null}={}){
+  const response=await localPost('/chat/message',{messages,sharedSession:true,internet:internet===true,tools:false,external:false,...(primaryOnly?{primaryOnly:true}:{}),...(residentContext?{residentContext}:{}),...(json?{json:true}:{}),...(['world','game'].includes(creativeMode)?{creativeMode}:{})},jobSignal);
   const result=await response.json();
   if(!response.ok||typeof result.answer!=='string'||!result.answer.trim()||result.answer.length>16000||!['atlas-local','atlas-coordinator'].includes(result.model))throw Error('Respuesta local inválida.');
   return {answer:result.answer,model:result.model,modelName:typeof result.modelName==='string'?result.modelName.slice(0,160):'Qwen local',...(result.liaProvenance!==undefined?{liaProvenance:sanitizeSharedLiaProvenance(result.liaProvenance)}:{}),...(sanitizeLiaExecutionAudit(result)?{liaExecutionAudit:sanitizeLiaExecutionAudit(result)}:{}),...(Array.isArray(result.liaHypotheses)?{liaHypotheses:buildLiaHypothesisLedger(result.liaHypotheses),liaTransitionJournal:journalLiaExecutedChecks(buildLiaHypothesisLedger(result.liaHypotheses))}:{})};
@@ -133,8 +133,8 @@ export function createCloudBridge({siteUrl,token,request=fetch,onState=()=>{},lo
    if(!job){emit({status:'online',modelName,sessionLiveWork});return {status:'idle'};}
    if(typeof job.id!=='string'||typeof job.leaseToken!=='string'||!Array.isArray(job.messages))throw Error('Trabajo de nube inválido.');
    emit({status:'answering',jobId:job.id,modelName,sessionLiveWork});
-   const kind=job.kind??'chat';if(!['chat','world','game','video','lor','review'].includes(kind))throw Error('Tipo de trabajo no disponible.');
-   if(kind==='review'&&enforceSessionLiveWork&&!sessionLiveWork.mayStartLiveWork){
+   const kind=job.kind??'chat';if(!['chat','world','game','video','lor','review','research'].includes(kind))throw Error('Tipo de trabajo no disponible.');
+   if(kind==='review'&&!sessionLiveWork.mayStartLiveWork){
     emit({status:'online',modelName,sessionLiveWork,skippedReview:true,reason:sessionLiveWork.reason});
     await cloud('fail',{jobId:job.id,leaseToken:job.leaseToken,error:'Revisión en vivo no autorizada: hace falta ciclo activo y opt-in de sesión visible ('+sessionLiveWork.reason+').'});
     return {status:'skipped_review',reason:sessionLiveWork.reason};
@@ -173,7 +173,7 @@ export function createCloudBridge({siteUrl,token,request=fetch,onState=()=>{},lo
     }else if(kind==='video'){
      safeResult=await video(job,jobSignal,onProgress);
     }else{
-     safeResult=await chat(job.messages,jobSignal,{internet:job.internet===true,residentContext:job.parameters?.worldContext??null});
+     safeResult=await chat(job.messages,jobSignal,{json:kind==='research',primaryOnly:kind==='research',internet:kind==='research'?false:job.internet===true,residentContext:job.parameters?.worldContext??null});
     }
     jobSignal.throwIfAborted();
     await cloud('complete',{jobId:job.id,leaseToken:job.leaseToken,result:safeResult});
@@ -202,8 +202,7 @@ async function main(){
  await lock.writeFile(String(process.pid));
  const controller=new AbortController();for(const name of ['SIGINT','SIGTERM'])process.on(name,()=>controller.abort());
  let writes=Promise.resolve();
- const enforceSessionLiveWork=process.env.ATLAS_ENFORCE_SESSION_LIVE_WORK==='1'||process.env.ATLAS_ENFORCE_SESSION_LIVE_WORK==='true';
- const worker=createCloudBridge({siteUrl:config.siteUrl,token,signal:controller.signal,enforceSessionLiveWork,onState:state=>{writes=writes.then(()=>fs.writeFile(path.join(DATA,'cloud-bridge-status.json'),JSON.stringify(state,null,2))).catch(()=>{});}});
+ const worker=createCloudBridge({siteUrl:config.siteUrl,token,signal:controller.signal,onState:state=>{writes=writes.then(()=>fs.writeFile(path.join(DATA,'cloud-bridge-status.json'),JSON.stringify(state,null,2))).catch(()=>{});}});
  try{
   while(!controller.signal.aborted){
    try{await fs.access(path.join(DATA,'service.stop'));break;}catch{}

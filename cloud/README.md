@@ -31,6 +31,7 @@ Aider, smolagents y el constructor nativo usan el mismo Qwen local. Atlas dispon
 
 ## Verificación
 
+Pruebas cloud (incluye `lib/` y `tests/` recursivamente): `node scripts/test-cloud.mjs`.
 TypeScript: `node node_modules/typescript/bin/tsc --noEmit --incremental false`.
 
 Las pruebas de `lib/cloud/` usan SQLite real y comprueban reservas, privacidad y cancelación. `lib/house/` comprueba geometría, estados y habitantes; `lib/music/` comprueba patrones y WAV. Las pruebas CPU no sustituyen una inspección WebGL ni una evaluación de calidad. Los secretos, historiales, modelos, temporales y resultados privados quedan fuera del código distribuido.
