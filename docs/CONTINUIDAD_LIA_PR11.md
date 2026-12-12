@@ -110,6 +110,12 @@ pruebas cloud correctas, tipos, lint con `--quiet` y compilación. Las pruebas
 cloud aplican las migraciones a SQLite local; no prueban D1 desplegado. Consulta
 `git status` para comprobar los cambios locales antes de continuar.
 
+El workflow manual de Actions para el commit `cd8f9fb` terminó correctamente
+en sus dos trabajos. Los eventos automáticos del PR quedaron en
+`action_required`; el resultado manual no verifica automáticamente commits
+posteriores ni el despliegue. La casa deja de presentar resultados antiguos
+como estado actual y limita la atribución terminal a la fase del puesto.
+
 La ficha de investigación recupera una ejecución y sus extractos por enlace
 privado, incluso fuera de los 18 intentos recientes. Al recibir una URL compatible
 de GitHub intenta resolver el commit sin afirmar que ese código se haya leído o

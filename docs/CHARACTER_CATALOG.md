@@ -67,8 +67,11 @@ Reglas honestas:
 
 1. Un puesto “en acción” en la casa requiere señal fresca del coordinador, no solo el nombre del personaje.
 2. `passed` / `failed` son **reportes**, no prueba de mejora integrada (hace falta evidencia tipada con `integratedRevision`).
-3. Los espectadores del cine nunca activan trabajo.
-4. La documentación de este catálogo es estática; el estado en pantalla es el de `/api/cloud/status` en el momento de la consulta.
+3. Un resultado terminal solo se atribuye a un puesto con fase compatible. Si
+   la señal caduca o se desconecta, la vista deja de mostrar sus fases y
+   contadores como actuales; las observaciones históricas siguen separadas.
+4. Los espectadores del cine nunca activan trabajo.
+5. La documentación de este catálogo es estática; el estado en pantalla es el de `/api/cloud/status` en el momento de la consulta.
 
 ## 2. Los 13 nombres recuperados de la lista histórica
 
