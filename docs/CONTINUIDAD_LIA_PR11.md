@@ -41,8 +41,21 @@ anterior ni acceso al ordenador, las credenciales o el repositorio.
   tipos, componentes y sincronización de estado; actualiza una expectativa de
   la vista de conocimiento. Quedan avisos de lint, fuera del alcance acordado.
   Hay supresiones puntuales de la regla de efectos, no una desactivación global.
+- Cambios posteriores: botón de habitantes operativo, memorias nuevas
+  clasificadas por defecto como `DESCONOCIDO` y prototipo de exploración de
+  barrio con ocho objetivos. El recorrido protege también el tramo desde el
+  inicio; los validadores cloud y local deben mantenerse sincronizados.
 
-## Comprobaciones sobre `fee0e47`
+El barrio no tiene interiores, necesidades, relaciones, rutinas ni guardado
+de partida. La prueba simula el runtime y completa los ocho objetivos, pero no
+sustituye la comprobación visual en navegador ni prueba que Qwen real seleccione
+la variante. La selección local por texto y la selección por el plan del modelo
+son rutas distintas.
+
+## Comprobaciones
+
+Las comprobaciones de código listadas abajo se ejecutaron sobre `fee0e47`. La
+guía actual se añadió después, en `4aee1d7`.
 
 | Comprobación | Resultado |
 | --- | --- |
@@ -50,8 +63,24 @@ anterior ni acceso al ordenador, las credenciales o el repositorio.
 | `pnpm exec tsc --noEmit` en `cloud` | Correcto |
 | `pnpm run build` en `cloud` | Correcto |
 | `pnpm exec eslint . --ignore-pattern dist --ignore-pattern .next --quiet` en `cloud` | 0 errores; los avisos no se comprobaron con `--quiet` |
-| `node --test lib tests` en `cloud` | 232 correctas, 1 fallo pendiente |
+| `node --test lib tests` en `cloud` | 232 correctas, 1 fallo conocido |
 | [Actions 46890295211](https://github.com/pablocunatlopez-cmd/atlas-unificado/actions/runs/46890295211) | Correcto para `fee0e47` |
+
+Tras corregir la expectativa del enlace, se verificó localmente:
+
+| Comprobación | Resultado |
+| --- | --- |
+| `npm test` en la raíz | 1.246 correctas, 9 omitidas |
+| `node --test lib tests` en `cloud` | 233 correctas |
+| `pnpm exec tsc --noEmit` en `cloud` | Correcto |
+| `pnpm exec eslint . --ignore-pattern dist --ignore-pattern .next --quiet` en `cloud` | 0 errores |
+| `pnpm run build` en `cloud` | Correcto |
+
+Con el prototipo de barrio y la corrección del recorrido se repitieron las
+comprobaciones locales: 1.248 pruebas raíz correctas (9 omitidas), 235 pruebas
+cloud correctas, TypeScript y compilación correctos, y lint sin errores con
+`--quiet`. La prueba del barrio ejecuta un plan validado con ocho objetos
+adicionales en un runtime simulado y comprueba la recogida y el reinicio.
 
 El workflow `.github/workflows/atlas-tests.yml` comprueba sintaxis, pruebas raíz
 y tres archivos de pruebas cloud concretos; **no** ejecuta el lint, TypeScript,
@@ -59,25 +88,17 @@ el build ni toda la suite cloud. Se lanzó con `workflow_dispatch`; su éxito no
 demuestra que los checks automáticos del PR estén aprobados. Revisa los checks
 del SHA actual por separado.
 
-## Pendiente conocido
+## Discrepancia de continuidad resuelta
 
-`cloud/tests/atlas-spiral.test.mts`, prueba «historical Q continuity is preserved
-as a dated snapshot, separate from C», espera que `conversationUrl` termine en
-`6acc3757-6920-83ed-948e-7ea0a7c08722`, pero
-`cloud/data/continuity.json` contiene `#origen`. El valor ya era `#origen` en
-`bbdf689`, antes de los cambios de lint. La suite ampliada falla por esta
-discrepancia; no se ha determinado cuál de los dos valores es el correcto.
-
-Para investigarlo:
+La prueba cloud ampliada esperaba que `conversationUrl` terminase en un UUID
+privado, mientras que `scripts/export-cloud.mjs` redacta deliberadamente el
+enlace como `#origen` para la copia pública. La prueba ahora exige esa
+redacción; la suite completa pasó con 233 pruebas. Para repetir:
 
 ```sh
 cd cloud
 node --test tests/atlas-spiral.test.mts
 ```
-
-Revisar el historial y el uso de la URL antes de cambiar datos históricos o
-ajustar la prueba; no hacer pasar el test ocultando la discrepancia. Después
-repetir `node --test lib tests` desde `cloud` y las verificaciones relevantes.
 
 ## Preparación y límites
 

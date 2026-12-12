@@ -26,6 +26,7 @@ const prompts=[
  {icon:'branch',title:'Poner una idea a prueba',description:'Supuestos y contraejemplos útiles.',text:'Refuta esta idea: busca sus supuestos ocultos y el contraejemplo más fuerte. La idea es: '},
 ];
 const MEMORY_OPTIONS:MemoryCategory[]=['HECHO','INFERENCIA','HIPOTESIS','METAFORA','REFUTADO','DESCONOCIDO'];
+const DEFAULT_MEMORY_CATEGORY:MemoryCategory='DESCONOCIDO';
 
 function Icon({name,size=20}:{name:string;size?:number}){
  const shapes:Record<string,ReactNode>={
@@ -236,7 +237,7 @@ export default function CloudChat({signedIn,displayName,signInPath}:Props){
     setMessages(previous=>previous.map(item=>item.id===message.id?({...item,memory:undefined}):item));
     setNotice('Memoria personal eliminada.');
    }else{
-    const category=memoryCategories[message.id]||'HECHO';
+    const category=memoryCategories[message.id]||DEFAULT_MEMORY_CATEGORY;
     await readJson(`/api/cloud/conversations/${encodeURIComponent(conversationId)}/memories`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...input,category}),signal:AbortSignal.timeout(15000)});
     setMessages(previous=>previous.map(item=>item.id===message.id?({...item,memory:{residentId:input.residentId,category}}):item));
     setNotice('Memoria personal guardada para '+message.worldContext.residentName+'.');
@@ -295,7 +296,7 @@ export default function CloudChat({signedIn,displayName,signInPath}:Props){
        <small>{message.role==='assistant'?'Lía':'Tú'} · {message.worldContext!.residentName}</small>
        <blockquote style={{margin:'4px 0 8px',fontSize:13}}>{message.content.slice(0,240)}{message.content.length>240?'…':''}</blockquote>
        <small>Contexto del turno: mundo {message.worldContext!.worldState?.status||'desconocido'} · {message.worldContext!.worldState?.events.length||0} transiciones observadas · {message.worldContext!.personalMemories?.length||0} memorias personales.</small>
-       {message.memory?<p>Guardado como {message.memory.category} · memoria privada de {message.worldContext!.residentName}.</p>:<label style={{fontSize:12}}>Clasificación <select value={memoryCategories[message.id!]||'HECHO'} onChange={event=>setMemoryCategories(previous=>({...previous,[message.id!]:event.target.value as MemoryCategory}))}>{MEMORY_OPTIONS.map(category=><option key={category} value={category}>{category}</option>)}</select></label>}
+       {message.memory?<p>Guardado como {message.memory.category} · memoria privada de {message.worldContext!.residentName}.</p>:<label style={{fontSize:12}}>Clasificación <select value={memoryCategories[message.id!]||DEFAULT_MEMORY_CATEGORY} onChange={event=>setMemoryCategories(previous=>({...previous,[message.id!]:event.target.value as MemoryCategory}))}>{MEMORY_OPTIONS.map(category=><option key={category} value={category}>{category}</option>)}</select></label>}
        <button type="button" disabled={savingMemory!==null} onClick={()=>void toggleMemory(message)}>{savingMemory===message.id?'Guardando…':message.memory?'Eliminar memoria':'Guardar memoria'}</button>
       </div>)}
      </section>:null}

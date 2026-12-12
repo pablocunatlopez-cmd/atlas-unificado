@@ -2,7 +2,7 @@ export type StudioMode='code'|'image'|'3d'|'game';
 export type Vec3=[number,number,number];
 export type Material={color:Vec3;roughness:number;metalness:number;emission:number};
 export type SceneObject={type:'sphere'|'box';position:Vec3;size:Vec3;material:number;yaw:number;tag?:'player'|'goal'|'obstacle'};
-export type Brief={mode:StudioMode;title:string;prompt:string;variant:'gallery'|'product'|'architecture'|'forest'|'neon'|'driving'|'exploration'|'tasks'|'calculator'|'notes'|'landing';palette:string;lighting:'day'|'sunset'|'night';seed:number;quality:'balanced'|'high';accent:Vec3;unsupported:string[];plan?:{objects:SceneObject[];design?:string}};
+export type Brief={mode:StudioMode;title:string;prompt:string;variant:'gallery'|'product'|'architecture'|'forest'|'neon'|'driving'|'exploration'|'neighborhood'|'tasks'|'calculator'|'notes'|'landing';palette:string;lighting:'day'|'sunset'|'night';seed:number;quality:'balanced'|'high';accent:Vec3;unsupported:string[];plan?:{objects:SceneObject[];design?:string}};
 export type Scene={brief:Brief;objects:SceneObject[];materials:Material[];camera:Vec3;target:Vec3;sky:Vec3;sun:Vec3;fog:number;exposure:number;scene:number};
 export const plain=(s:string)=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
 export function seededRandom(seed:number){let n=seed>>>0;return()=>{n+=0x6D2B79F5;let t=n;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296;};}
@@ -10,7 +10,7 @@ export function parseBrief(prompt:string,mode:StudioMode,seed?:number,quality:'b
  if(!prompt.trim()||prompt.length>4000)throw new Error('Describe el proyecto en 1–4.000 caracteres.');
  const s=plain(prompt);let variant:Brief['variant']=mode==='code'?'landing':'gallery';
  if(mode==='code')variant=/tarea|pendiente|kanban|lista/.test(s)?'tasks':/calcul/.test(s)?'calculator':/notas|bloc|diario/.test(s)?'notes':'landing';
- else if(mode==='game')variant=/carrer|coche|conduc|rally/.test(s)?'driving':'exploration';
+ else if(mode==='game')variant=/carrer|coche|conduc|rally/.test(s)?'driving':/barrio|vecindario/.test(s)?'neighborhood':'exploration';
  else variant=/bosque|naturaleza|arbol/.test(s)?'forest':/neon|futur|cyberpunk/.test(s)?'neon':/casa|arquitect|habitacion|salon|villa/.test(s)?'architecture':/galeria|museo|exposicion/.test(s)?'gallery':/esfera|producto|metal|oro|escultura/.test(s)?'product':'gallery';
  const palettes:{term:RegExp;name:string;color:Vec3}[]=[{term:/rojo|roja/,name:'Carmín',color:[.65,.055,.045]},{term:/azul/,name:'Azul cobalto',color:[.045,.18,.7]},{term:/verde/,name:'Verde pino',color:[.08,.3,.18]},{term:/rosa|magenta|lila/,name:'Magenta',color:[.65,.08,.42]},{term:/oro|dorado|dorada/,name:'Oro',color:[.83,.57,.22]},{term:/negro|negra/,name:'Grafito',color:[.055,.06,.065]},{term:/blanco|blanca/,name:'Porcelana',color:[.88,.87,.82]}];
  const palette=palettes.find(p=>p.term.test(s))||{name:'Titanio',color:[.56,.6,.64] as Vec3};
@@ -33,6 +33,16 @@ export function buildScene(brief:Brief):Scene{
    for(let i=0;i<8;i++){const z=brief.variant==='driving'?10-i*7:-20+r()*33;const x=brief.variant==='driving'?3.2*Math.sin(z*.045)+(r()-.5)*4:(r()-.5)*7;sphere([x,.7,z],.32,6,'goal');}
    if(brief.variant==='driving'){box([0,.55,13],[.85,.28,1.65],2,'player');box([0,.94,13.03],[.65,.25,.8],9,'player');for(const x of [-.87,.87])for(const z of [-1,1])sphere([x,.35,13+z],.31,8,'player');}
   }
+ }else if(brief.variant==='neighborhood'&&brief.mode==='game'){
+  materials[0].color=[.30,.31,.29];materials[0].roughness=.95;camera=[0,1.65,8];target=[0,1,-3];
+  for(const x of [-8,8])for(const z of [-4,-12,-20]){
+   box([x,1.8,z],[2.5,1.8,2.5],1,'obstacle');
+   box([x,3.75,z],[2.7,.15,2.7],10);
+  }
+  for(const x of [-6,6])for(const z of [1,-25]){
+   box([x,.7,z],[.18,.7,.18],4,'obstacle');sphere([x,1.8,z],.85,3);
+  }
+  for(let i=0;i<8;i++)sphere([0,.7,4-i*3],.32,6,'goal');
  }else if(brief.variant==='architecture'){
   materials[0].color=[.72,.69,.61];box([-4,2,0],[.12,2,5],1);box([0,2,-4],[4,2,.12],1);box([0,4,0],[4,.12,4],1);box([.2,.5,-1],[1.9,.5,.8],1);box([.2,1.05,-1],[1.95,.05,.85],2);box([2,.45,1.8],[.8,.45,.8],4);sphere([-2,1,1],.85,2);for(let i=0;i<5;i++)box([-3+i*1.4,2.8,-3.7],[.035,1.15,.14],4);camera=[8,3.6,9];target=[-.2,1.5,-.6];
  }else if(brief.variant==='neon'){

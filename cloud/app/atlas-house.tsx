@@ -139,7 +139,7 @@ export default function AtlasHouse({signedIn,displayName,signInPath}:Props){
    <header className={styles.topbar}>
     <Link className={styles.brand} href="/" aria-label="Lía, la casa de ideas"><svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><circle cx="24" cy="24" r="22" stroke="currentColor" opacity=".8"/><path d="M8 24h32M24 8v32" stroke="currentColor" opacity=".4"/><circle cx="24" cy="24" r="8" fill="currentColor" opacity=".12"/></svg><span>Lía</span></Link>
     <div className={styles.topActions}>
-     <button ref={residentsToggle} className={styles.residentToggle} type="button" aria-expanded={residentsOpen} aria-controls="atlas-house-residents" aria-label={`Ver los ${RESIDENTS.length} habitantes y visitar cada entorno de Lía`}><Home size={15}/><span>Habitantes</span></button>
+     <button ref={residentsToggle} className={styles.residentToggle} type="button" onClick={()=>setResidentsOpen(value=>!value)} aria-expanded={residentsOpen} aria-controls="atlas-house-residents" aria-label={`Ver los ${RESIDENTS.length} habitantes y visitar cada entorno de Lía`}><Home size={15}/><span>Habitantes</span></button>
      <a className={styles.activityLink} href="/actividad/" aria-label="Ver actividad y herramientas de Atlas"><Brain size={16}/><span>Actividad</span></a>
      <button className={styles.viewButton} type="button" onClick={()=>void captureView()} disabled={!api||capturing} aria-label="Capturar imagen PNG de la casa 3D" title="Capturar imagen PNG de la casa 3D"><Camera size={15}/></button>
      <button className={styles.viewButton} type="button" onClick={()=>setHudHidden(true)} aria-label="Ocultar la interfaz para ver la casa (tecla H)" title="Ocultar interfaz (H)"><Eye size={15}/></button>

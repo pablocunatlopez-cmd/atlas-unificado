@@ -10,3 +10,17 @@ test('Lía house UI derives identity from canonical model and exposes reversible
  assert.match(bridge,/atlasMode:\(value:'enter'\|'leave'\)=>void/);
  assert.match(bridge,/atlasMode:value=>send\('atlas-mode',\{value\}\)/);
 });
+
+test('resident navigation can be opened and linked to an explicit chat draft',()=>{
+ const ui=readFileSync(new URL('../cloud/app/atlas-house.tsx',import.meta.url),'utf8');
+ assert.match(ui,/ref=\{residentsToggle\}[^>]*onClick=\{\(\)=>setResidentsOpen\(value=>!value\)\}/);
+ assert.match(ui,/Preparar pregunta sobre este habitante/);
+ assert.match(ui,/En el chat podrás decidir si incluyes observaciones; no se enviará nada automáticamente/);
+});
+
+test('new resident memories default to unknown in both the selector and save request',()=>{
+ const chat=readFileSync(new URL('../cloud/app/cloud-chat.tsx',import.meta.url),'utf8');
+ assert.match(chat,/const DEFAULT_MEMORY_CATEGORY:MemoryCategory='DESCONOCIDO'/);
+ assert.match(chat,/const category=memoryCategories\[message\.id\]\|\|DEFAULT_MEMORY_CATEGORY/);
+ assert.match(chat,/value=\{memoryCategories\[message\.id!\]\|\|DEFAULT_MEMORY_CATEGORY\}/);
+});

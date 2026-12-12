@@ -30,6 +30,12 @@ la disponibilidad del puente ni una respuesta real del modelo local.
   relaciona puestos existentes con procesos. `resident-memory.mjs` produce
   observaciones acotadas de resultados reportados y la cola las conserva. No
   son pensamientos, recuerdos personales ni verificación independiente.
+- El panel Habitantes se abre desde la barra de la casa y permite visitar un
+  puesto; el enlace prepara una pregunta y la inclusión de contexto sigue siendo
+  voluntaria. El taller de videojuegos ofrece una idea editable de exploración
+  de barrio: el generador admite un escenario procedural de edificios con ocho
+  objetivos y recorrido central protegido; no incluye interiores ni es un
+  simulador de vida.
 - Cada heartbeat fresco actualiza el estado actual por proceso y registra
   transiciones observadas en `world_events`; el chat puede incluir la
   instantánea fresca y los eventos del puesto elegido. Ausencia, desconexión
@@ -63,6 +69,8 @@ la disponibilidad del puente ni una respuesta real del modelo local.
   no una copia del texto. La recuperación verifica el propietario, limita el
   contexto y solo ocurre cuando el usuario vuelve a elegir ese perfil.
   El usuario puede borrar la memoria sin borrar el mensaje original.
+  La clasificación por defecto es `DESCONOCIDO`; guardarla como `HECHO`
+  requiere que el usuario seleccione esa etiqueta.
 
 ## Parcial o desconectado
 
