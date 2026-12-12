@@ -4,19 +4,20 @@ import {DatabaseSync} from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {createCloudQueue} from './queue.mjs';
+import {createCloudQueue,CONVERSATION_RETENTION_MS} from './queue.mjs';
 import {RESIDENT_MEMORY_RETENTION_MS} from '../core/resident-memory.mjs';
 import {residentConversationDraft} from '../core/resident-conversation.mjs';
 import {classifyLiaChatSources} from '../../../continuous/lia-chat-provenance.mjs';
 import {createCloudBridge} from '../../../continuous/atlas-cloud-bridge.mjs';
 import {chat} from '../../../continuous/chat.mjs';
+import {reviewDeliveryAllowed} from './owner-auth.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 function fixture(t,options={}){
  const sqlite=new DatabaseSync(':memory:');t.after(()=>sqlite.close());
  for(const file of fs.readdirSync(path.join(root,'drizzle')).filter(name=>name.endsWith('.sql')).sort())sqlite.exec(fs.readFileSync(path.join(root,'drizzle',file),'utf8'));
  const adapter={prepare(sql){let params=[];const item={bind(...values){params=values;return item;},async first(){return sqlite.prepare(sql).get(...params)||null;},async all(){return {results:sqlite.prepare(sql).all(...params)};},async run(){return {meta:sqlite.prepare(sql).run(...params)};},execute(){return sqlite.prepare(sql).run(...params);}};return item;},async batch(statements){sqlite.exec('BEGIN');try{const result=statements.map(statement=>statement.execute());sqlite.exec('COMMIT');return result;}catch(error){sqlite.exec('ROLLBACK');throw error;}}};
  let at=1793470000000;const queue=createCloudQueue(adapter,{...options,now:()=>at});
- return {queue,sqlite,advance(ms){at+=ms;},now:()=>at};
+ return {queue,sqlite,adapter,advance(ms){at+=ms;},now:()=>at};
 }
 const next=(message='Hola Atlas',extra={})=>({message,requestId:crypto.randomUUID(),...extra});
 const bridge={agentId:'atlas-pc',modelName:'Qwen3.5 local GPU'};
@@ -91,6 +92,41 @@ test('reopening a conversation restores stored runtime metadata for all its answ
  assert.ok(!JSON.stringify(restored).includes(otherJob.id));
  await assert.rejects(queue.conversation('other',conversationId),error=>error.status===404);
  await assert.rejects(queue.conversation('owner',other.conversationId),error=>error.status===404);
+});
+test('deleting a conversation removes its messages, jobs and personal memory while preserving finished assets',async t=>{
+ const {queue,sqlite,now}=fixture(t),first=await queue.enqueue('owner',next('Guarda este recuerdo.',{worldResidentId:'lab-bench'}));
+ const projectAt=new Date(now()).toISOString();
+ sqlite.prepare('INSERT INTO studio_projects(id,user_id,title,mode,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').run('project-retained','owner','Proyecto retenido','3d',1,projectAt,projectAt);
+ sqlite.prepare('INSERT INTO studio_versions(id,project_id,version,content,created_at) VALUES(?,?,?,?,?)').run('project-retained-v1','project-retained',1,'{}',projectAt);
+ const {job:firstJob}=await queue.claim(bridge);await queue.complete({jobId:firstJob.id,leaseToken:firstJob.leaseToken,result});
+ await queue.saveConversationMemory('owner',first.conversationId,{residentId:'lab-bench',messageId:firstJob.id+'-user',category:'DESCONOCIDO'});
+ const video=await queue.enqueue('owner',next('Genera un vídeo.',{conversationId:first.conversationId,kind:'video'}));
+ const {job:videoJob}=await queue.claim(bridge);
+ await queue.complete({jobId:videoJob.id,leaseToken:videoJob.leaseToken,result:{...result,video:{artifactId:videoJob.id}}});
+ const contrastRequestId=crypto.randomUUID();
+ sqlite.prepare("INSERT INTO research_runs(id,request_id,status,content,created_at) VALUES(?,?,?,?,?)").run('run-1','run-1','Sin novedad',JSON.stringify({id:'run-1',contrastRequestId}),now());
+ await queue.enqueue('owner',next('Contrasta el expediente.',{conversationId:first.conversationId,kind:'research',requestId:contrastRequestId}));
+ const {job:researchJob}=await queue.claim(bridge);
+ await queue.complete({jobId:researchJob.id,leaseToken:researchJob.leaseToken,result});
+ const removed=await queue.deleteConversation('owner',first.conversationId);
+ assert.deepEqual(removed,{deleted:true,conversationId:first.conversationId});
+ await assert.rejects(queue.conversation('owner',first.conversationId),error=>error.status===404);
+ await assert.rejects(queue.getJob('owner',firstJob.id),error=>error.status===404);
+ assert.equal(sqlite.prepare('SELECT count(*) AS n FROM cloud_messages WHERE conversation_id=?').get(first.conversationId).n,0);
+ assert.equal(sqlite.prepare('SELECT count(*) AS n FROM lia_memories WHERE user_id=?').get('owner').n,0);
+ assert.equal(sqlite.prepare('SELECT count(*) AS n FROM cloud_jobs WHERE conversation_id=?').get(first.conversationId).n,0);
+ assert.equal(await queue.hasSavedVideo('owner',videoJob.id),true);
+ assert.equal(sqlite.prepare('SELECT count(*) AS n FROM studio_projects').get().n,1);
+ assert.equal(sqlite.prepare('SELECT count(*) AS n FROM studio_versions').get().n,1);
+ assert.equal(JSON.parse(sqlite.prepare("SELECT content FROM research_runs WHERE id='run-1'").get().content).contrastRequestId,undefined);
+ await assert.rejects(queue.deleteConversation('another-user',first.conversationId),error=>error.status===404);
+});
+test('conversation deletion refuses active work and never removes another user conversation',async t=>{
+ const {queue,sqlite}=fixture(t),item=await queue.enqueue('owner',next('Pregunta activa.'));
+ await assert.rejects(queue.deleteConversation('other',item.conversationId),error=>error.status===404);
+ await assert.rejects(queue.deleteConversation('owner',item.conversationId),error=>error.status===409);
+ assert.equal(sqlite.prepare('SELECT count(*) AS n FROM cloud_conversations WHERE id=?').get(item.conversationId).n,1);
+ assert.equal((await queue.conversation('owner',item.conversationId)).messages.length,1);
 });
 test('shared provenance survives completion and restoration without claiming verification or exposing source data',async t=>{
  const {queue}=fixture(t),accepted=await queue.enqueue('owner',next());
@@ -370,6 +406,107 @@ test('only one pending turn per conversation, cancellation invalidates the lease
  await assert.rejects(queue.cancel('otro',job.id),error=>error.status===404);assert.equal((await queue.cancel('pablo',job.id)).status,'cancelled');
  assert.equal((await queue.heartbeat({...bridge,jobId:job.id,leaseToken:job.leaseToken})).continue,false);await assert.rejects(queue.complete({jobId:job.id,leaseToken:job.leaseToken,result}),error=>error.status===409);
  assert.equal((await queue.conversation('pablo',accepted.conversationId)).messages.length,1);assert.equal((await queue.cancel('pablo',job.id)).status,'cancelled');
+});
+test('review delivery requires both the owning account and fresh consent, including old queued jobs',async t=>{
+ const {queue}=fixture(t),pending=await queue.enqueue('visitor',next('Revisión',{kind:'review'})),job=(await queue.claim(bridge)).job;
+ assert.equal(job.id,pending.jobId);
+ assert.equal(await reviewDeliveryAllowed(queue,job.id,'owner',true),false);
+ assert.equal(await reviewDeliveryAllowed(queue,job.id,'visitor',false),false);
+ assert.equal(await reviewDeliveryAllowed(queue,job.id,undefined,true),false);
+ assert.equal(await reviewDeliveryAllowed(queue,job.id,'visitor',true),true);
+ await assert.rejects(reviewDeliveryAllowed({getJob:async()=>{throw Error('database unavailable');}},job.id,'visitor',true),/database unavailable/);
+});
+test('bridge reconnects after cancellation without duplicate or crossed conversations',async t=>{
+ const {queue,advance}=fixture(t),site='https://atlas.example/',token='a'.repeat(64);
+ let online=false;
+ const request=async(url,options={})=>{
+  if(url.endsWith('/chat/health'))return Response.json({ready:online});
+  if(url.endsWith('/chat/'))return new Response('<meta name="atlas-token" content="aa">');
+  if(url.endsWith('/chat/message')){
+   const input=JSON.parse(options.body);
+   assert.deepEqual(input.messages,[{role:'user',content:'Mensaje de B'}]);
+   return Response.json({answer:'Respuesta para B',model:'atlas-local'});
+  }
+  if(url===site+'api/cloud/bridge'){
+   const input=JSON.parse(options.body);
+   if(input.action==='claim')return Response.json(await queue.claim(input));
+   if(input.action==='complete')return Response.json(await queue.complete(input));
+   if(input.action==='fail')return Response.json(await queue.fail(input));
+   if(input.action==='heartbeat')return Response.json(await queue.heartbeat(input));
+  }
+  return Response.json({});
+ };
+ const worker=createCloudBridge({siteUrl:site,token,request}),a=await queue.enqueue('a',next('Mensaje de A'));
+ assert.equal((await worker.tick()).status,'offline');
+ const stale=(await queue.claim(bridge)).job;
+ await queue.cancel('a',a.jobId);
+ const input=next('Mensaje de B'),b=await queue.enqueue('b',input);
+ assert.equal((await queue.enqueue('b',input)).jobId,b.jobId);
+ advance(300001);online=true;
+ assert.equal((await worker.tick()).status,'completed');
+ await assert.rejects(queue.complete({jobId:stale.id,leaseToken:stale.leaseToken,result}),error=>error.status===409);
+ assert.deepEqual((await queue.conversation('a',a.conversationId)).messages.map(message=>message.content),['Mensaje de A']);
+ assert.deepEqual((await queue.conversation('b',b.conversationId)).messages.map(message=>message.content),['Mensaje de B','Respuesta para B']);
+ await assert.rejects(queue.conversation('a',b.conversationId),error=>error.status===404);
+ assert.equal((await queue.enqueue('b',input)).status,'completed');
+ assert.equal((await worker.tick()).status,'idle');
+});
+test('90-day retention deletes expired chat data while retaining owned videos and projects',async t=>{
+ const {queue,sqlite,advance,now}=fixture(t),old=await queue.enqueue('a',next('Conversación antigua'));
+ let job=(await queue.claim(bridge)).job;
+ await queue.complete({jobId:job.id,leaseToken:job.leaseToken,result});
+ await queue.saveConversationMemory('a',old.conversationId,{residentId:'lab-bench',messageId:old.jobId+'-user',category:'DESCONOCIDO'});
+ const video=await queue.enqueue('a',next('Vídeo',{kind:'video',conversationId:old.conversationId}));
+ job=(await queue.claim(bridge)).job;
+ await queue.complete({jobId:job.id,leaseToken:job.leaseToken,result:{...result,video:{artifactId:video.jobId}}});
+ sqlite.prepare('INSERT INTO studio_projects(id,user_id,title,mode,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').run('project','a','Proyecto','3d',1,'2026-01-01','2026-01-01');
+ const reopened=await queue.enqueue('a',next('Conversación reabierta'));job=(await queue.claim(bridge)).job;await queue.complete({jobId:job.id,leaseToken:job.leaseToken,result});
+ const active=await queue.enqueue('b',next('Trabajo en curso'));const activeJob=(await queue.claim(bridge)).job;
+ advance(CONVERSATION_RETENTION_MS-1);
+ assert.deepEqual(await queue.expireConversations(),{scanned:0,deleted:0});
+ await queue.conversation('a',reopened.conversationId);
+ const recent=await queue.enqueue('b',next('Conversación reciente'));
+ advance(1);
+ sqlite.prepare('UPDATE cloud_jobs SET lease_until=? WHERE id=?').run(now()+1000,activeJob.id);
+ assert.deepEqual(await queue.expireConversations(),{scanned:1,deleted:1});
+ await assert.rejects(queue.conversation('a',old.conversationId),error=>error.status===404);
+ assert.equal(sqlite.prepare('SELECT count(*) AS n FROM cloud_messages WHERE conversation_id=?').get(old.conversationId).n,0);
+ assert.equal(sqlite.prepare('SELECT count(*) AS n FROM cloud_jobs WHERE conversation_id=?').get(old.conversationId).n,0);
+ assert.equal(sqlite.prepare('SELECT count(*) AS n FROM lia_memories WHERE source_message_id=?').get(old.jobId+'-user').n,0);
+ assert.equal(await queue.hasSavedVideo('a',video.jobId),true);assert.equal(await queue.hasSavedVideo('b',video.jobId),false);
+ assert.deepEqual((await queue.savedVideos('a')).videos.map(item=>item.id),[video.jobId]);
+ assert.equal(sqlite.prepare('SELECT count(*) AS n FROM studio_projects WHERE id=?').get('project').n,1);
+ assert.equal((await queue.conversation('a',reopened.conversationId)).messages.length,2);
+ assert.equal((await queue.conversation('b',recent.conversationId)).messages.length,1);
+ assert.equal(sqlite.prepare('SELECT count(*) AS n FROM cloud_conversations WHERE id=?').get(active.conversationId).n,1);
+ advance(1001);assert.deepEqual(await queue.expireConversations(),{scanned:1,deleted:1});
+ assert.equal((await queue.heartbeat({...bridge,jobId:activeJob.id,leaseToken:activeJob.leaseToken})).continue,false);
+});
+test('retention cannot delete a conversation renewed after selection',async t=>{
+ const {queue,sqlite,adapter,advance,now}=fixture(t),item=await queue.enqueue('a',next());
+ await queue.cancel('a',item.jobId);advance(CONVERSATION_RETENTION_MS);
+ const batch=adapter.batch.bind(adapter);
+ adapter.batch=async statements=>{sqlite.prepare('UPDATE cloud_conversations SET updated_at=? WHERE id=?').run(now(),item.conversationId);return batch(statements);};
+ assert.deepEqual(await queue.expireConversations(),{scanned:1,deleted:0});
+ assert.equal((await queue.conversation('a',item.conversationId)).messages.length,1);
+});
+test('expired queued messages are hidden and cannot be reclaimed while cleanup is pending',async t=>{
+ const {queue,advance}=fixture(t),item=await queue.enqueue('a',next('Pendiente'));
+ advance(CONVERSATION_RETENTION_MS);
+ assert.deepEqual((await queue.conversations('a')).conversations,[]);
+ await assert.rejects(queue.getJob('a',item.jobId),error=>error.status===404);
+ assert.equal((await queue.claim(bridge)).job,null);
+ assert.deepEqual(await queue.expireConversations(),{scanned:1,deleted:1});
+});
+test('retained videos paginate without crossing owners',async t=>{
+ const {queue,sqlite}=fixture(t),insert=sqlite.prepare('INSERT INTO saved_videos(id,user_id,created_at) VALUES(?,?,?)');
+ for(let i=0;i<101;i++)insert.run('job-'+i.toString(16).padStart(64,'0'),'a',i);
+ insert.run('job-'+'f'.repeat(64),'b',999);
+ const first=await queue.savedVideos('a'),last=await queue.savedVideos('a',first.nextOffset);
+ assert.equal(first.videos.length,100);assert.equal(first.nextOffset,100);
+ assert.equal(last.videos.length,1);assert.equal(last.nextOffset,null);
+ assert.equal(new Set([...first.videos,...last.videos].map(item=>item.id)).size,101);
+ await assert.rejects(queue.savedVideos('a',-1),/Página/);
 });
 test('leases expire, one retry changes ownership, and a second lost attempt fails visibly',async t=>{
  const {queue,advance}=fixture(t);const accepted=await queue.enqueue('pablo',next());const first=(await queue.claim(bridge)).job;

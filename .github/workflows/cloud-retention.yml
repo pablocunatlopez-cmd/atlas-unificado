@@ -1,0 +1,26 @@
+name: Cloud conversation retention
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cloud-conversation-retention
+  cancel-in-progress: false
+jobs:
+  retention:
+    if: ${{ vars.ATLAS_RETENTION_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.20.0'
+      - name: Remove expired conversations
+        env:
+          ATLAS_CLOUD_SITE_URL: ${{ secrets.ATLAS_CLOUD_SITE_URL }}
+          ATLAS_RETENTION_TOKEN: ${{ secrets.ATLAS_RETENTION_TOKEN }}
+          ATLAS_SITES_AUTH: ${{ secrets.ATLAS_SITES_AUTH }}
+        run: node scripts/cleanup-cloud.mjs

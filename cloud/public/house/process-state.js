@@ -51,6 +51,18 @@ export function telemetryAge(at,{now=Date.now()}={}){
  if(!Number.isFinite(age)||age<0)return null;
  return age;
 }
+/**
+ * @template T
+ * @param {{at?:string|null,connected?:boolean,processes?:T[]}|null|undefined} value
+ * @param {{bridgeOnline?:boolean,now?:number}} [options]
+ * @returns {{at:string|undefined,connected:boolean,fresh:boolean,processes:T[],ageMs:number|null,available:boolean}}
+ */
+export function houseProcessSnapshot(value,{bridgeOnline=false,now=Date.now()}={}){
+ if(!value)return {at:undefined,connected:false,fresh:false,processes:[],ageMs:null,available:false};
+ const at=typeof value.at==='string'?value.at:undefined,ageMs=telemetryAge(at,{now});
+ const connected=bridgeOnline===true&&value.connected!==false;
+ return {at,connected,fresh:connected&&ageMs!==null&&ageMs<=TELEMETRY_FRESH_MS,processes:Array.isArray(value.processes)?value.processes:[],ageMs,available:true};
+}
 export function telemetryFreshness(value,{ageMs,now=Date.now(),maxAgeMs=TELEMETRY_FRESH_MS}={}){
  const age=Number.isFinite(ageMs)?ageMs:telemetryAge(value?.at,{now});
  if(value?.connected===false)return {fresh:false,reason:'disconnected',ageMs:age};
@@ -63,9 +75,9 @@ export function processForRoom(value,room,{ageMs}={}){
  const process=value.processes.filter(item=>item.room===room).sort((a,b)=>priorities[b.state]-priorities[a.state])[0];
  if(!process)return {id:room,room,state:'waiting',label:'Sin telemetría',workVerified:false,reason:'no_process',displayState:REASON_LABELS.no_process};
  const freshness=telemetryFreshness(value,{ageMs});
- if(!freshness.fresh&&process.state==='running'){
+ if(!freshness.fresh){
   const reason=freshness.reason;
-  return {...process,state:'waiting',label:REASON_LABELS[reason]||REASON_LABELS.stale,workVerified:false,reason,displayState:REASON_LABELS[reason]||REASON_LABELS.stale};
+  return {...process,state:'waiting',phase:undefined,counters:undefined,label:REASON_LABELS[reason]||REASON_LABELS.stale,workVerified:false,reason,displayState:REASON_LABELS[reason]||REASON_LABELS.stale};
  }
  // workVerified here means only that recent running telemetry was received.
  // It does not mean the task result or an artifact was independently verified.

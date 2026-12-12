@@ -9,6 +9,7 @@ import {wantsInternet,addInternetReply} from '../lib/research/chat.ts';
 import {makeReply} from '../lib/atlas-core.ts';
 import {initialState} from '../lib/atlas-types.ts';
 import {RESEARCH_SQL} from '../lib/research/storage-sql.ts';
+import {resolveRepositoryRevision} from '../lib/research/repository.ts';
 
 const source={title:'Rendering and WebGL',url:'https://developer.mozilla.org/en-US/docs/Web/API/WebGL_API',text:'WebGL rendering uses a browser graphics context. The renderer must account for lost contexts, available extensions, texture sizes and limitations of the graphics device.',provider:'MDN',kind:'Documento web · contenido por contrastar'};
 const args=()=>({control:initialControl(),known:[],knownHashes:new Set<string>(),fetched:[source],attempts:[{provider:'MDN',ok:true,detail:'Texto leído'}],question:'¿Qué limita el renderer?',query:'WebGL rendering',trigger:'manual' as const,id:crypto.randomUUID(),requestId:crypto.randomUUID(),started:Date.now(),date:'2026-10-20T10:00:00.000Z'});
@@ -36,6 +37,19 @@ test('search preserves successful providers while recording unavailable provider
  const mock:Fetcher=async raw=>{const url=new URL(raw);if(url.hostname==='es.wikipedia.org')return new Response('limit',{status:429});if(url.hostname==='en.wikipedia.org')return Response.json({query:{pages:[{title:'WebGL',fullurl:'https://en.wikipedia.org/wiki/WebGL',extract:source.text}]}});if(url.hostname==='api.github.com')return Response.json({items:[{full_name:'sample/renderer',html_url:'https://github.com/sample/renderer',description:'A renderer',updated_at:'2026-01-01'}]});return Response.json({message:{items:[{DOI:'10.1234/example',title:['Renderer study'],URL:'http://dx.doi.org/10.1234/example'}]}});};
  const result=await searchInternet('WebGL renderer',mock);assert.equal(result.attempts.length,4);assert.equal(result.attempts.filter(a=>a.ok).length,3);assert.ok(result.results.some(r=>r.url==='https://en.wikipedia.org/wiki/WebGL'));assert.ok(result.results.some(r=>r.kind.includes('Metadatos')));assert.match(result.attempts[0].detail,/429/);
 });
+test('repository version resolution pins GitHub metadata without claiming source review',async()=>{
+ const sha='a'.repeat(40),calls:string[]=[];
+ const mock:Fetcher=async raw=>{calls.push(raw);return Response.json(raw.endsWith('/repos/example/project')?{full_name:'example/project',default_branch:'main'}:{sha});};
+ const resolved=await resolveRepositoryRevision('https://github.com/example/project',mock);
+ assert.equal(resolved?.status,'resolved');if(resolved?.status!=='resolved')throw Error('missing revision');
+ assert.equal(resolved.sha,sha);assert.equal(resolved.url,'https://github.com/example/project/tree/'+sha);
+ assert.deepEqual(calls,['https://api.github.com/repos/example/project','https://api.github.com/repos/example/project/commits/main']);
+ calls.length=0;assert.equal((await resolveRepositoryRevision('https://github.com/example/project/blob/'+sha+'/src/index.js',mock))?.status,'resolved');assert.equal(calls.length,1);
+ calls.length=0;assert.equal((await resolveRepositoryRevision('https://github.com/example/project/tree/main',mock))?.status,'unavailable');assert.equal(calls.length,0);
+ assert.equal(await resolveRepositoryRevision('https://github.com.evil.test/example/project',mock),undefined);
+ assert.equal((await resolveRepositoryRevision('https://github.com/example/project',async()=>new Response('rate limited',{status:429})))?.status,'unavailable');
+ assert.equal((await resolveRepositoryRevision('https://github.com/example/project/commit/'+sha,async()=>Response.json({sha:'b'.repeat(40)})))?.status,'unavailable');
+});
 test('profile selection uses development and preserves held-out successes and abstention',()=>{
  const evaluation=evaluateCandidate('baseline');assert.equal(evaluation.promoted,true);assert.equal(evaluation.regression,false);assert.ok(evaluation.candidateDevelopment.passed>evaluation.baselineDevelopment.passed);assert.ok(evaluation.after.passed>evaluation.before.passed);assert.ok(evaluation.checks.every(c=>c.passed));
  const repeated=evaluateCandidate('focused');assert.equal(repeated.promoted,false);assert.equal(repeated.profile,'focused');assert.equal(repeated.after.passed,repeated.before.passed);
@@ -44,13 +58,13 @@ test('learning changes retrievable memory, preserves history, and counts no rena
  const first=await buildResearchRun(args());assert.equal(first.sources.length,1);assert.equal(first.run.status,'Aprendizaje registrado');assert.equal(first.control.profile,'focused');assert.match(first.run.evaluatorHash,/^[a-f0-9]{64}$/);assert.equal(first.run.phases.length,6);
  const reply=makeReply('WebGL rendering',initialState(),sourceKnowledge(first.sources),'general',first.control.profile);assert.match(reply.answer,/lost contexts/);
  const snapshot=structuredClone(first);const next=await buildResearchRun({...args(),control:first.control,known:first.sources,knownHashes:new Set(first.sources.map(s=>s.hash)),fetched:[{...source,title:'Renamed same content',url:'https://en.wikipedia.org/wiki/WebGL'}]});
- assert.equal(next.run.status,'Sin novedad');assert.equal(next.sources.length,0);assert.equal(next.run.repeated,1);assert.equal(next.run.evaluation,null);assert.deepEqual(first,snapshot);
+ assert.equal(next.run.status,'Sin novedad');assert.equal(next.sources.length,0);assert.equal(next.run.repeated,1);assert.deepEqual(next.run.referencedSourceIds,[first.sources[0].id]);assert.equal(next.run.evaluation,null);assert.deepEqual(first,snapshot);
  const revised=await buildResearchRun({...args(),control:first.control,known:first.sources,knownHashes:new Set(first.sources.map(s=>s.hash)),fetched:[{...source,text:source.text+' An updated observation is now available.'}]});assert.equal(revised.sources.length,1);assert.notEqual(revised.sources[0].hash,first.sources[0].hash);
 });
 test('metadata alone and repeated failed requests cannot become new evidence',async()=>{
  const initial=await buildResearchRun(args());
  const failed=await buildResearchRun({...args(),control:initial.control,fetched:[],attempts:[{provider:'MDN',ok:false,detail:'HTTP 503'}]});assert.equal(failed.run.status,'Sin acceso');assert.equal(failed.sources.length,0);assert.match(failed.run.negativeMemory[0],/HTTP 503/);
- const metadata=await buildResearchRun({...args(),control:initial.control,fetched:[{...source,kind:'Metadatos bibliográficos · no evidencia del contenido'}]});assert.equal(metadata.run.status,'Sin novedad');assert.equal(metadata.sources.length,0);
+ const metadata=await buildResearchRun({...args(),control:initial.control,fetched:[{...source,kind:'Metadatos bibliográficos · no evidencia del contenido'}]});assert.equal(metadata.run.status,'Sin novedad');assert.equal(metadata.sources.length,0);assert.deepEqual(metadata.run.referencedSourceIds,[]);
 });
 test('an agenda follows its own contrast question, then returns to the next discipline',async()=>{
  const first=await buildResearchRun(args());assert.ok(first.control.pendingFollowUp);assert.equal(first.control.topicIndex,0);assert.equal(first.control.nextQuestion,first.control.pendingFollowUp!.question);

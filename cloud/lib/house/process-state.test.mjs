@@ -35,8 +35,8 @@ test('fresh running state drives work, stale or absent telemetry becomes waiting
  assert.equal(stale.state,'waiting');
  assert.equal(stale.reason,'stale');
  assert.equal(stale.workVerified,false);
- assert.equal(stale.counters.observations,8);
- assert.equal(stale.counters.accepted,undefined);
+ assert.equal(stale.counters,undefined);
+ assert.equal(stale.phase,undefined);
  assert.match(stale.label,/Sin señal/);
  const missing=processForRoom(data,'body');
  assert.equal(missing.state,'waiting');
@@ -93,12 +93,21 @@ test('missing, future or offline evidence cannot authorize work, and phases prod
 });
 
 test('refuted and passed evidence have distinct labels while their creatures never walk as if still working',()=>{
- const data=normalizeProcessState({processes:[{id:'tools',state:'passed',counters:{trials:12,accepted:3}},{id:'review',state:'failed',phase:'refute',counters:{rejected:2}}]});
- const pass=processForRoom(data,'body'),fail=processForRoom(data,'refutation');
+ const data=normalizeProcessState({at:'2026-11-01T12:00:00Z',processes:[{id:'tools',state:'passed',counters:{trials:12,accepted:3}},{id:'review',state:'failed',phase:'refute',counters:{rejected:2}}]});
+ const pass=processForRoom(data,'body',{ageMs:0}),fail=processForRoom(data,'refutation',{ageMs:0});
  assert.match(processCaption(pass),/Resultado reportado.*Aceptados reportados 3/);
  assert.match(processCaption(fail),/Refutar.*Fallo reportado.*Rechazados reportados 2/);
  for(const record of [pass,fail])for(let time=0;time<8;time+=.5){
   assert.equal(processMotion(record,time).limb,0);
   assert.equal(processMotion(record,time).travel,0);
+ }
+});
+
+test('expired or disconnected terminal results are not displayed as current room activity',()=>{
+ const data=normalizeProcessState({at:'2026-11-01T12:00:00Z',processes:[{id:'review',state:'failed',phase:'refute',counters:{rejected:2}}]});
+ for(const [state,ageMs,reason] of [[data,76000,'stale'],[{...data,connected:false},0,'disconnected']]){
+  const result=processForRoom(state,'refutation',{ageMs});
+  assert.equal(result.state,'waiting');assert.equal(result.reason,reason);assert.equal(result.phase,undefined);assert.equal(result.counters,undefined);
+  assert.doesNotMatch(processCaption(result),/Fallo reportado|Rechazados reportados/);
  }
 });

@@ -84,7 +84,7 @@ Evolution charter progress (2026-11-15): `cloud/lib/lia-evolution.ts` defines LÃ
 **P3 session-bound cycle (pipeline ready, flags off):**
 - Heartbeat contract, API, opt-in UI (house + actividad), ephemeral store.
 - `ATLAS_LIVE_CYCLE_ENABLED` server flag (default false).
-- PC gate `session-live-work-gate.mjs`; optional `ATLAS_ENFORCE_SESSION_LIVE_WORK` on review jobs.
+- PC gate `session-live-work-gate.mjs`; review jobs require an owner-authorized fresh session.
 - See `continuous/SESSION_LIVE_WORK.md` and `continuous/TYPED_EVIDENCE_HOOK.md`.
 
 **Still operator steps (not code):** publish Sites; set env flags only when intentionally enabling live cycle; restart local coordinator + bridge.

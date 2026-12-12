@@ -6,8 +6,8 @@ Que Atlas **no** mejore Lía por sí solo solo porque el PC está encendido.
 Una revisión autónoma “en vivo” solo tiene sentido cuando:
 
 1. El servidor declara `liveCycleEnabled: true` vía **`ATLAS_LIVE_CYCLE_ENABLED=1`** (por defecto **apagado**).
-2. Hay al menos una pestaña con opt-in activo y visible (latido fresco).
-3. En el PC, si se endurece el puente: `ATLAS_ENFORCE_SESSION_LIVE_WORK=1`.
+2. `ATLAS_OWNER_USER_ID` identifica a la cuenta propietaria en el servidor.
+3. Esa cuenta solicita la revisión y mantiene una pestaña con opt-in activo y visible (latido fresco).
 
 ## Piezas
 
@@ -24,16 +24,18 @@ Una revisión autónoma “en vivo” solo tiene sentido cuando:
 
 - **Siempre** consulta el GET de latidos y lo escribe en `cloud-bridge-status.json` (`sessionLiveWork`).
 - Chat, vídeo, LOR, mundos: **no** dependen del opt-in (siguen el claim normal).
-- Trabajos `review` (revisión autónoma):
-  - Por defecto **no** se bloquean (`enforceSessionLiveWork=false`).
-  - Con `ATLAS_ENFORCE_SESSION_LIVE_WORK=1` el puente rechaza `review` si `mayStartLiveWork` es false.
+- Trabajos `review` (revisión autónoma): tanto el servidor al entregar como el
+  puente al iniciar exigen un latido fresco y el ciclo activo. El servidor solo
+  acepta revisiones de la cuenta propietaria y rechaza trabajos antiguos de
+  otras cuentas al reclamarlos.
 
 ## Cómo activar el ciclo (decisión explícita)
 
 1. Publicar Sites con la API de latidos y la UI de opt-in.
-2. En el entorno de Sites / Worker: `ATLAS_LIVE_CYCLE_ENABLED=1`.
-3. En el PC (opcional endurecimiento): `ATLAS_ENFORCE_SESSION_LIVE_WORK=1` y reiniciar el puente.
-4. Abrir la casa o `/actividad/`, activar **Trabajo en vivo · on**, dejar la pestaña visible.
+2. En el entorno de Sites / Worker: configurar `ATLAS_OWNER_USER_ID` con el ID
+   de usuario autenticado del propietario y `ATLAS_LIVE_CYCLE_ENABLED=1`.
+3. Reiniciar el puente actualizado.
+4. Con la cuenta propietaria, abrir la casa o `/actividad/`, activar **Trabajo en vivo · on** y dejar la pestaña visible.
 
 Hasta el paso 2, `mayStartLiveWork` será siempre false: el sistema falla cerrado.
 
@@ -42,4 +44,7 @@ Hasta el paso 2, `mayStartLiveWork` será siempre false: el sistema falla cerrad
 - No prueba que una mejora esté integrada (eso es evidencia tipada).
 - No sustituye el lease del puente ni el token del coordinador.
 - No almacena latidos de forma durable (memoria por isolate).
+- El control se comprueba al iniciar cada revisión, no durante su ejecución.
+  Una retirada de consentimiento puede tardar hasta 30 segundos en reflejarse;
+  distintos isolates pueden impedir ver el latido y bloquear la revisión.
 - **No enciende el ciclo por sí solo** al desplegar código: hace falta la variable de entorno.

@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import * as THREE from '../../public/house/vendor/three.module.js';
 import {createProcessCreatures,processForResident} from '../../public/house/process-creatures.js';
 import {RESIDENTS,WORKSTATIONS,AUDIENCE,residentById} from '../../public/house/residents.js';
-import {normalizeProcessState} from '../../public/house/process-state.js';
+import {houseProcessSnapshot,normalizeProcessState} from '../../public/house/process-state.js';
 
 const date='2026-11-01T12:00:00.000Z';
-function fixture(t){
+function fixture(t,now=()=>Date.parse(date)){
  const prior=globalThis.document,context=new Proxy({},{get:()=>()=>{},set:()=>true});
  globalThis.document={createElement:()=>({width:0,height:0,getContext:()=>context})};
- const scene=new THREE.Scene(),textures=[],creatures=createProcessCreatures(scene,textures,{now:()=>Date.parse(date)});
+ const scene=new THREE.Scene(),textures=[],creatures=createProcessCreatures(scene,textures,{now});
  t.after(()=>{const geometries=new Set(),materials=new Set();scene.traverse(item=>{if(item.isInstancedMesh)item.dispose();if(item.geometry)geometries.add(item.geometry);if(item.material)materials.add(item.material);});for(const item of geometries)item.dispose();for(const item of materials)item.dispose();for(const item of textures)item.dispose();if(prior===undefined)delete globalThis.document;else globalThis.document=prior;});
  return {scene,textures,creatures,bodies:scene.getObjectByName('atlas-process-bodies'),heads:scene.getObjectByName('atlas-process-heads'),marks:scene.getObjectByName('atlas-measured-changes')};
 }
@@ -39,6 +39,39 @@ test('every resident remains present and keeps identity while only fresh relevan
  creatures.setState({...state,at:undefined},0);creatures.update(1);const missing=[...bodies.instanceMatrix.array];creatures.update(2);assert.deepEqual([...bodies.instanceMatrix.array],missing);
  creatures.setState({...state,at:'2026-11-01T12:01:40.000Z'},0);creatures.update(100);const future=[...bodies.instanceMatrix.array];creatures.update(101);assert.deepEqual([...bodies.instanceMatrix.array],future);
  assert.deepEqual(bodies.userData.archetypes,identities);assert.equal(bodies.userData.roster,RESIDENTS);
+});
+
+test('house status preserves the timestamp needed for real 3D activity and stops it when stale or offline',t=>{
+ const at=Date.parse(date);let clock=at;
+ const {creatures,bodies,marks}=fixture(t,()=>clock),telemetry={at:date,connected:true,processes:[{id:'experience',state:'running',phase:'apply',counters:{accepted:2}}]};
+ const live=houseProcessSnapshot(telemetry,{bridgeOnline:true,now:at});
+ assert.equal(live.at,date);assert.equal(live.fresh,true);
+ creatures.setState(live,0);creatures.update(1);
+ assert.ok(bodies.userData.work.find(item=>item.id==='lab-bench').workVerified);
+ assert.equal(bodies.userData.work.find(item=>item.id==='mind-desk').workVerified,false);
+ assert.equal(marks.userData.acceptedChanges,2);
+ assert.equal(houseProcessSnapshot(telemetry,{bridgeOnline:true,now:at+75000}).fresh,true);
+ assert.equal(houseProcessSnapshot(telemetry,{bridgeOnline:true,now:at+75001}).fresh,false);
+ clock=at+76000;
+ const stale=houseProcessSnapshot(telemetry,{bridgeOnline:true,now:clock});
+ assert.equal(stale.connected,true);assert.equal(stale.fresh,false);
+ assert.equal(processForResident(stale,residentById('lab-bench'),{ageMs:stale.ageMs}).reason,'stale');
+ creatures.setState(stale,0);creatures.update(1);
+ assert.equal(bodies.userData.work.find(item=>item.id==='lab-bench').workVerified,false);
+ assert.equal(marks.userData.acceptedChanges,null);
+ clock=at;
+ const offline=houseProcessSnapshot(telemetry,{bridgeOnline:false,now:at});
+ creatures.setState(offline,0);creatures.update(1);
+ assert.equal(bodies.userData.work.find(item=>item.id==='lab-bench').workVerified,false);
+ assert.equal(marks.userData.acceptedChanges,null);
+ assert.equal(processForResident(offline,residentById('lab-bench'),{ageMs:offline.ageMs}).reason,'disconnected');
+ for(const invalidAt of [undefined,'2026-11-01T12:01:40.000Z']){
+  const invalid=houseProcessSnapshot({...telemetry,at:invalidAt},{bridgeOnline:true,now:at});
+  assert.equal(invalid.fresh,false);
+  creatures.setState(invalid,0);creatures.update(1);
+  assert.equal(bodies.userData.work.find(item=>item.id==='lab-bench').workVerified,false);
+  assert.equal(marks.userData.acceptedChanges,null);
+ }
 });
 
 test('actors occupy real seats and face the furniture rather than a shared global direction',t=>{

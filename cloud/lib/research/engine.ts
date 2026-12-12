@@ -2,19 +2,20 @@ import {chunkKnowledge,retrieve,tokens,type Knowledge} from '../atlas-core.ts';
 import {EVALUATOR_VERSION,DEVELOPMENT,HELDOUT,evaluateCandidate} from './evaluator.ts';
 import {sha256,type WebResult,type WebAttempt} from './web.ts';
 import type {ResearchControl,ResearchRun,StoredSource} from './types.ts';
+import type {RepositoryRevision} from './repository.ts';
 import {TOPICS} from './topics.ts';
 export const initialControl=():ResearchControl=>({enabled:true,topicIndex:0,profile:'baseline',evaluatedVersions:[],nextQuestion:TOPICS[0].question,lastRunAt:null,lastRunId:null});
 export function sourceKnowledge(sources:StoredSource[]):Knowledge[]{
  const latest=new Map<string,StoredSource>();for(const s of sources)if(!latest.has(s.url)||s.fetchedAt>=latest.get(s.url)!.fetchedAt)latest.set(s.url,s);
  return chunkKnowledge([...latest.values()].map(s=>({id:s.id,title:s.title,text:s.text,url:s.url,date:s.fetchedAt,kind:s.kind+' · leída '+s.fetchedAt.slice(0,10)})));
 }
-export async function buildResearchRun(args:{control:ResearchControl;known:StoredSource[];knownHashes:Set<string>;fetched:WebResult[];attempts:WebAttempt[];question:string;query:string;trigger:'manual'|'schedule';id:string;requestId:string;started:number;date:string;taskMode?:'topic'|'follow-up'|'manual'}){
+export async function buildResearchRun(args:{control:ResearchControl;known:StoredSource[];knownHashes:Set<string>;fetched:WebResult[];attempts:WebAttempt[];question:string;query:string;trigger:'manual'|'schedule';id:string;requestId:string;started:number;date:string;repositoryRevision?:RepositoryRevision;taskMode?:'topic'|'follow-up'|'manual'}){
  const {control,known,knownHashes,fetched,attempts,question,id,requestId,started,date,trigger}=args;
- const sources:StoredSource[]=[],seen=new Set(knownHashes);let repeated=0;
+ const sources:StoredSource[]=[],referencedSourceIds:string[]=[],seen=new Set(knownHashes);let repeated=0;
  for(const s of fetched){
   // Bibliographic and repository metadata remain search leads, not learned evidence.
   if(s.text.trim().length<100||/Metadatos/.test(s.kind))continue;
-  const hash=await sha256(s.text);if(seen.has(hash)){repeated++;continue;}seen.add(hash);
+  const hash=await sha256(s.text);if(!referencedSourceIds.includes(hash))referencedSourceIds.push(hash);if(seen.has(hash)){repeated++;continue;}seen.add(hash);
   sources.push({...s,id:hash,hash,fetchedAt:date,runId:id});if(sources.length===3)break;
  }
  const evaluatorHash=await sha256(JSON.stringify({version:EVALUATOR_VERSION,development:DEVELOPMENT,heldout:HELDOUT}));
@@ -33,7 +34,7 @@ export async function buildResearchRun(args:{control:ResearchControl;known:Store
  const pendingFollowUp=taskMode==='manual'?control.pendingFollowUp:taskMode==='topic'&&sources.length?{question:`¿Qué límites o contraejemplos documentan otras fuentes sobre «${sources[0].title}»?`,query:(titleTerms.join(' ')||args.query)+' limitations'}:undefined;
  const topicIndex=taskMode==='manual'?control.topicIndex:taskMode==='topic'&&pendingFollowUp?control.topicIndex:control.topicIndex+1;
  const nextQuestion=pendingFollowUp?.question||TOPICS[topicIndex%TOPICS.length].question;
- const run:ResearchRun={id,requestId,date,question,trigger,status,sourceIds:sources.map(s=>s.id),repeated,attempts,evaluation,evaluatorHash,negativeMemory,nextQuestion,coverage:{before,after},elapsedMs:Math.max(0,Date.now()-started),phases:[
+ const run:ResearchRun={id,requestId,date,question,trigger,status,sourceIds:sources.map(s=>s.id),referencedSourceIds,...(args.repositoryRevision?{repositoryRevision:args.repositoryRevision}:{}),repeated,attempts,evaluation,evaluatorHash,negativeMemory,nextQuestion,coverage:{before,after},elapsedMs:Math.max(0,Date.now()-started),phases:[
   {name:'Observar',result:`${attempts.filter(a=>a.ok).length}/${attempts.length} accesos disponibles; ${sources.length} extractos nuevos con URL, fecha y SHA-256; ${repeated} repetidos.`},
   {name:'Comprender',result:'El texto se conserva como contenido por contrastar, separado de instrucciones, metadatos y datos privados. La extracción no acredita comprensión semántica.'},
   {name:'Conectar',result:`Fragmentos recuperables para la consulta: ${before} → ${after}. Es cobertura léxica, no una nota de corrección ni causalidad.`},

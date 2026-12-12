@@ -29,7 +29,11 @@ la disponibilidad del puente ni una respuesta real del modelo local.
 - La casa lee telemetría reciente de `/api/cloud/status`; `residents.js`
   relaciona puestos existentes con procesos. `resident-memory.mjs` produce
   observaciones acotadas de resultados reportados y la cola las conserva. No
-  son pensamientos, recuerdos personales ni verificación independiente.
+  son pensamientos, recuerdos personales ni verificación independiente. La
+  vista atribuye resultados terminales solo a puestos de la fase correspondiente
+  y oculta estados y contadores actuales al perder frescura o conexión. El 3D
+  recibe la hora original de la señal; distingue conexión de frescura y solo
+  anima trabajo para procesos y fases correspondientes con señal reciente.
 - El panel Habitantes se abre desde la barra de la casa y permite visitar un
   puesto; el enlace prepara una pregunta y la inclusión de contexto sigue siendo
   voluntaria. El taller de videojuegos ofrece una idea editable de exploración

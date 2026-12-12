@@ -14,7 +14,7 @@ import styles from './atlas-house.module.css';
 import LiveWorkOptIn from './live-work-opt-in';
 import {LIA_IDENTITY} from '../public/house/lia-identity.js';
 import {RESIDENTS,WORKSTATIONS,residentById,processForResident} from '../public/house/residents.js';
-import {telemetryAge,TELEMETRY_FRESH_MS} from '../public/house/process-state.js';
+import {houseProcessSnapshot,TELEMETRY_FRESH_MS} from '../public/house/process-state.js';
 import {readCreativePreview} from './experience-creative-preview';
 
 type ResidentRecord={id:string;room:HouseRoom;name:string;role:string;archetype:string;processIds:string[];cosmetic:boolean;activePhases?:string[]};
@@ -79,7 +79,7 @@ export default function AtlasHouse({signedIn,displayName,signInPath}:Props){
         if(alive) pollBusy.current=false;
       }
     }
-    void poll();const interval=setInterval(()=>void poll(),10000),visibility=()=>{if(!document.hidden)void poll();};document.addEventListener('visibilitychange',visibility);
+    void poll();const interval=setInterval(()=>void poll(),10000),visibility=()=>{if(!document.hidden){setStatusAt(Date.now());void poll();}};document.addEventListener('visibilitychange',visibility);
     return()=>{alive=false;controller.abort();clearInterval(interval);document.removeEventListener('visibilitychange',visibility);};
   },[]);
 
@@ -101,7 +101,12 @@ export default function AtlasHouse({signedIn,displayName,signInPath}:Props){
   const overview=()=>{setRoomDetailsOpen(false);setEntered(false);setMenu(false);setSelectedResident(null);setResidentsOpen(false);lastRequested.current=null;api?.overview();};
   const initials=(displayName||'Tu espacio').slice(0,1).toUpperCase();
   const connected=status?.online===true&&!statusFailed;
-  const processState=useMemo(()=>{const telemetry=status?.capabilities?.processTelemetry;if(!telemetry)return {connected:false,processes:[],ageMs:null,available:false};const ageMs=telemetryAge(telemetry.at,{now:statusAt});return {connected:status?.online===true&&!statusFailed&&telemetry.connected!==false&&ageMs!==null&&ageMs<=TELEMETRY_FRESH_MS,processes:telemetry.processes??[],ageMs,available:true};},[status?.capabilities?.processTelemetry,status?.online,statusAt,statusFailed]);
+  const processState=useMemo(()=>houseProcessSnapshot(status?.capabilities?.processTelemetry,{bridgeOnline:status?.online===true&&!statusFailed,now:statusAt}),[status?.capabilities?.processTelemetry,status?.online,statusAt,statusFailed]);
+  useEffect(()=>{
+    if(!processState.fresh||processState.ageMs===null)return;
+    const timer=setTimeout(()=>setStatusAt(Date.now()),Math.max(1,TELEMETRY_FRESH_MS-processState.ageMs+1));
+    return()=>clearTimeout(timer);
+  },[processState]);
   const creative=useMemo(()=>readCreativePreview(status?.capabilities?.processTelemetry?.experience?.creative),[status?.capabilities?.processTelemetry?.experience?.creative]);
   const selectedPerson=selectedResident?residentById(selectedResident):null;
   const residentMemories=residentMemory.residentId===selectedResident?residentMemory.memories:[];
@@ -128,10 +133,10 @@ export default function AtlasHouse({signedIn,displayName,signInPath}:Props){
   const sceneRoomChanged=(next:HouseRoom)=>{setRoom(next);setEntered(true);setSelectedResident(previous=>previous&&residentById(previous)?.room===next?previous:null);};
   const sceneResidentFocused=(id:string)=>{const resident=residentById(id);if(!resident)return;setRoom(resident.room as HouseRoom);setEntered(true);setSelectedResident(id);};
   useEffect(()=>{if(!residentsOpen)return;residentsPanel.current?.focus();const close=(event:KeyboardEvent)=>{if(event.key==='Escape'){setResidentsOpen(false);residentsToggle.current?.focus();}};window.addEventListener('keydown',close);return()=>window.removeEventListener('keydown',close);},[residentsOpen]);
-  const activeProcesses=processState.connected?processState.processes.filter(process=>process.state==='running').length:0;
-  const rawChanges=processState.connected?processState.processes.find(process=>process.id==='experience')?.counters?.accepted:undefined;
+  const activeProcesses=processState.fresh?processState.processes.filter(process=>process.state==='running').length:0;
+  const rawChanges=processState.fresh?processState.processes.find(process=>process.id==='experience')?.counters?.accepted:undefined;
   const acceptedChanges=typeof rawChanges==='number'&&Number.isSafeInteger(rawChanges)&&rawChanges>=0?rawChanges:null;
-  const signalLabel=!processState.available?'Sin señal reciente':processState.connected?`${activeProcesses} en acción · ${ageLabel(processState.ageMs)}`:processState.ageMs===null?'Señal con hora no válida':`Sin señal reciente · ${ageLabel(processState.ageMs)}`;
+  const signalLabel=!processState.available?'Sin señal reciente':!processState.connected?'Puente desconectado':processState.fresh?`${activeProcesses} en acción · ${ageLabel(processState.ageMs)}`:processState.ageMs===null?'Señal con hora no válida':`Sin señal reciente · ${ageLabel(processState.ageMs)}`;
 
   return <main className={`${styles.house} ${hudHidden?styles.cleanView:''}`}>
    <div className={styles.scene}><HouseScene creative={creative} onCreativeApplied={setInstallation} onResidentFocus={sceneResidentFocused} onRoomChange={sceneRoomChanged} processState={processState} paused={workspace!==null&&workspace!==undefined} onPerformance={setPerformance} onError={setSceneError} onReady={ready} /></div>

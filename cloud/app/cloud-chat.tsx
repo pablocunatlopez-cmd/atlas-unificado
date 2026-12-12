@@ -99,7 +99,7 @@ const delay=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
 
 export default function CloudChat({signedIn,displayName,signInPath}:Props){
  const[motor,setMotor]=useState<MotorStatus>({online:false});const[motorRead,setMotorRead]=useState(false);
- const[conversations,setConversations]=useState<Conversation[]>([]);const[archiveLoading,setArchiveLoading]=useState(signedIn);const[archiveError,setArchiveError]=useState('');
+ const[conversations,setConversations]=useState<Conversation[]>([]);const[archiveLoading,setArchiveLoading]=useState(signedIn);const[archiveError,setArchiveError]=useState('');const[deletingConversation,setDeletingConversation]=useState<string|null>(null);
  const[conversationId,setConversationId]=useState<string|null>(null);const[title,setTitle]=useState('Una nueva conversación');const[messages,setMessages]=useState<Message[]>([]);const[visibleLimit,setVisibleLimit]=useState(80);
  const[draft,setDraft]=useState('');const[internet,setInternet]=useState(false);const[sidebarOpen,setSidebarOpen]=useState(false);
  const[residentId,setResidentId]=useState<string|null>(null);const[worldResult,setWorldResult]=useState<{residentId:string;value:WorldContext|null;error:string}>({residentId:'',value:null,error:''});const[includeWorld,setIncludeWorld]=useState(false);
@@ -110,7 +110,7 @@ export default function CloudChat({signedIn,displayName,signInPath}:Props){
  const inputRef=useRef<HTMLTextAreaElement>(null),scrollRef=useRef<HTMLDivElement>(null),bottomRef=useRef<HTMLDivElement>(null);
  const sequence=useRef(0),pollAbort=useRef<AbortController|null>(null),mounted=useRef(true),sending=useRef(false),nearBottom=useRef(true),pendingText=useRef('');
  const retry=useRef<{requestId:string;message:string;conversationId:string|null;residentId:string|null}|null>(null);
- const busy=submitting||loadingThread||!!job;
+ const busy=submitting||loadingThread||!!job||deletingConversation!==null;
 
  const refreshArchive=useCallback(async()=>{
   if(!signedIn)return;setArchiveLoading(true);
@@ -190,6 +190,19 @@ export default function CloudChat({signedIn,displayName,signInPath}:Props){
   catch(problem){if(sequence.current===current)setError(problem instanceof Error?problem.message:'No se pudo abrir esta conversación.');}
   finally{if(sequence.current===current)setLoadingThread(false);}
  }
+ async function deleteConversation(item:Conversation){
+  if(!signedIn||busy||deletingConversation)return;
+  const label=item.title||'Conversación de Atlas';
+  if(!window.confirm(`¿Eliminar «${label}»? Se borrarán sus mensajes y memorias vinculadas. Los vídeos y proyectos guardados se conservarán.`))return;
+  setDeletingConversation(item.id);setError('');setNotice('');
+  try{
+   await readJson(`/api/cloud/conversations/${encodeURIComponent(item.id)}`,{method:'DELETE',signal:AbortSignal.timeout(15000)});
+   setConversations(previous=>previous.filter(conversation=>conversation.id!==item.id));
+   if(conversationId===item.id)newConversation();
+   setNotice('Conversación eliminada. Los vídeos y proyectos guardados se conservan.');
+  }catch(problem){setError(problem instanceof Error?problem.message:'No se pudo eliminar la conversación.');}
+  finally{setDeletingConversation(null);}
+ }
  function newConversation(){
   if(sending.current)return;sequence.current++;pollAbort.current?.abort();setConversationId(null);setTitle('Una nueva conversación');setMessages([]);setDraft('');setResidentId(null);setIncludeWorld(false);setJob(null);setPolling(false);setSidebarOpen(false);setError('');setNotice('');retry.current=null;pendingText.current='';setVisibleLimit(80);inputRef.current?.focus();
  }
@@ -228,7 +241,7 @@ export default function CloudChat({signedIn,displayName,signInPath}:Props){
   finally{setCancelling(false);}
  }
  async function toggleMemory(message:Message){
-  if(!conversationId||!message.id||!message.worldContext||savingMemory)return;
+  if(!conversationId||!message.id||!message.worldContext||savingMemory||deletingConversation)return;
   const input={residentId:message.memory?.residentId||message.worldContext.residentId,messageId:message.id};
   setSavingMemory(message.id);setError('');
   try{
@@ -249,14 +262,14 @@ export default function CloudChat({signedIn,displayName,signInPath}:Props){
  function applyPrompt(text:string){setDraft(text);inputRef.current?.focus();}
  async function share(){try{await navigator.clipboard.writeText(location.origin+'/');setCopied(true);setTimeout(()=>setCopied(false),2200);}catch{setNotice('Puedes compartir la dirección de esta página. Cada persona tendrá su propio historial.');}}
  const motorLabel=!motorRead?'Comprobando conexión':!motor.online?'Esperando a tu PC':motor.capabilities?.gpuMode==='training'?'GPU · candidato Qwen':motor.capabilities?.gpuMode==='video'?'GPU · generando vídeo':'Tu PC está conectado';
- const statusText=submitting?'Guardando tu mensaje en la nube…':loadingThread?'Abriendo conversación…':job?.status==='reconnecting'?'Conexión interrumpida':job?.status==='running'?'Qwen está preparando tu respuesta…':job?'Mensaje en cola · esperando al motor local':notice;
+ const statusText=submitting?'Guardando tu mensaje en la nube…':deletingConversation?'Eliminando conversación…':loadingThread?'Abriendo conversación…':job?.status==='reconnecting'?'Conexión interrumpida':job?.status==='running'?'Qwen está preparando tu respuesta…':job?'Mensaje en cola · esperando al motor local':notice;
  const firstName=displayName.split(/\s|@/)[0]||'Tu espacio';
 
  return <div className={styles.shell}>
   <button type="button" className={`${styles.backdrop} ${sidebarOpen?styles.backdropOpen:''}`} onClick={()=>setSidebarOpen(false)} aria-label="Cerrar navegación" tabIndex={sidebarOpen?0:-1}/>
   <aside className={`${styles.sidebar} ${sidebarOpen?styles.sidebarOpen:''}`} aria-label="Tu espacio de Atlas">
    <Link href="/" target="_top" className={styles.brand}><Eye/><span>atlas<small>Una perspectiva, con memoria.</small></span></Link>
-   <button className={styles.newChat} type="button" onClick={newConversation} disabled={submitting}><Icon name="plus" size={17}/><span>Nueva conversación</span><span className={styles.newArrow}>↗</span></button>
+   <button className={styles.newChat} type="button" onClick={newConversation} disabled={submitting||deletingConversation!==null}><Icon name="plus" size={17}/><span>Nueva conversación</span><span className={styles.newArrow}>↗</span></button>
    <div className={styles.sideLabel}>TU ESPACIO</div>
    <nav className={styles.navigation} aria-label="Navegación principal"><a className={styles.activeNav} href="/chat/"><Icon name="chat" size={17}/>Conversar<span>AHORA</span></a><a href="/actividad/" target="_top"><Icon name="branch" size={17}/>Actividad y herramientas<Icon name="external" size={13}/></a><a href="/taller/" target="_top"><Icon name="code" size={17}/>Taller 3D y videojuegos<Icon name="external" size={13}/></a><Link href="/?room=music" target="_top"><Icon name="spark" size={17}/>Estudio de música<Icon name="external" size={13}/></Link><Link href="/?room=cinema" target="_top"><Icon name="orbit" size={17}/>Cine y vídeo<Icon name="external" size={13}/></Link><Link href="/?room=constellation" target="_top"><Icon name="globe" size={17}/>Cielo y colaboradores<Icon name="external" size={13}/></Link><Link href="/" target="_top"><Icon name="branch" size={17}/>Volver a la casa<Icon name="external" size={13}/></Link></nav>
    <section className={styles.archive} aria-label="Conversaciones en la nube"><div className={styles.archiveHeading}><span>CONVERSACIONES</span><span>EN LA NUBE</span></div>
@@ -264,7 +277,10 @@ export default function CloudChat({signedIn,displayName,signInPath}:Props){
      {archiveLoading&&!conversations.length?<p className={styles.archiveEmpty}>Cargando tus conversaciones…</p>:null}
      {archiveError?<div className={styles.archiveEmpty}>{archiveError}<button type="button" onClick={()=>void refreshArchive()}>Volver a intentar</button></div>:null}
      {!archiveLoading&&!archiveError&&!conversations.length?<p className={styles.archiveEmpty}>Las ideas empiezan con una conversación.</p>:null}
-     <div className={styles.threadList}>{conversations.map(item=><button type="button" key={item.id} className={item.id===conversationId?styles.selectedThread:''} onClick={()=>void openConversation(item)} disabled={submitting}><Icon name="chat" size={14}/><span>{item.title||'Conversación de Atlas'}</span></button>)}</div>
+     <div className={styles.threadList}>{conversations.map(item=><div className={styles.threadRow} key={item.id}>
+      <button type="button" className={`${styles.threadOpen} ${item.id===conversationId?styles.selectedThread:''}`} onClick={()=>void openConversation(item)} disabled={submitting||deletingConversation!==null}><Icon name="chat" size={14}/><span>{item.title||'Conversación de Atlas'}</span></button>
+      <button type="button" className={styles.threadDelete} onClick={()=>void deleteConversation(item)} disabled={busy||deletingConversation!==null} aria-label={deletingConversation===item.id?`Eliminando conversación: ${item.title||'Conversación de Atlas'}`:`Eliminar conversación: ${item.title||'Conversación de Atlas'}`} aria-busy={deletingConversation===item.id} title="Eliminar conversación">{deletingConversation===item.id?'…':'×'}</button>
+     </div>)}</div>
     </>}
    </section>
    <div className={styles.sidebarFoot}><div className={styles.methodNote}><span>✓</span><div>La honestidad es el método<small>Hechos, hipótesis y límites a la vista.</small></div></div><div className={styles.motorCard}><span className={`${styles.dot} ${motor.online?styles.online:''}`}/><div><strong>{motorLabel}</strong><small>{motor.modelName||'Motor Qwen local'}</small></div></div>{signedIn?<div className={styles.profile}><span>{firstName.slice(0,1).toUpperCase()}</span><div>{firstName}<small>Historial privado en la nube</small></div><a href="/signout-with-chatgpt?return_to=%2F" title="Cerrar sesión" aria-label="Cerrar sesión">↗</a></div>:<a className={styles.sidebarSignIn} href={signInPath} target="_top">Entrar en tu espacio <span>↗</span></a>}</div>
@@ -297,7 +313,7 @@ export default function CloudChat({signedIn,displayName,signInPath}:Props){
        <blockquote style={{margin:'4px 0 8px',fontSize:13}}>{message.content.slice(0,240)}{message.content.length>240?'…':''}</blockquote>
        <small>Contexto del turno: mundo {message.worldContext!.worldState?.status||'desconocido'} · {message.worldContext!.worldState?.events.length||0} transiciones observadas · {message.worldContext!.personalMemories?.length||0} memorias personales.</small>
        {message.memory?<p>Guardado como {message.memory.category} · memoria privada de {message.worldContext!.residentName}.</p>:<label style={{fontSize:12}}>Clasificación <select value={memoryCategories[message.id!]||DEFAULT_MEMORY_CATEGORY} onChange={event=>setMemoryCategories(previous=>({...previous,[message.id!]:event.target.value as MemoryCategory}))}>{MEMORY_OPTIONS.map(category=><option key={category} value={category}>{category}</option>)}</select></label>}
-       <button type="button" disabled={savingMemory!==null} onClick={()=>void toggleMemory(message)}>{savingMemory===message.id?'Guardando…':message.memory?'Eliminar memoria':'Guardar memoria'}</button>
+       <button type="button" disabled={savingMemory!==null||deletingConversation!==null} onClick={()=>void toggleMemory(message)}>{savingMemory===message.id?'Guardando…':message.memory?'Eliminar memoria':'Guardar memoria'}</button>
       </div>)}
      </section>:null}
      <div ref={bottomRef}/>
@@ -307,8 +323,8 @@ export default function CloudChat({signedIn,displayName,signInPath}:Props){
     <div className={styles.composerWrap}>
      <div className={styles.connectionNote}><span className={`${styles.dot} ${motor.online?styles.online:''}`}/><span>{!motorRead?'Comprobando el motor de tu ordenador…':motor.online?'Tu ordenador está conectado. Atlas puede responder.':'Puedes dejar un mensaje en cola; Qwen responderá cuando tu PC se conecte.'}</span></div>
      {residentId&&<div style={{marginBottom:8,fontSize:13}}><label><input type="checkbox" checked={includeWorld} disabled={busy||!worldPreview} onChange={event=>setIncludeWorld(event.target.checked)}/> Usar el perfil conversacional de {worldPreview?.residentName||residentById(residentId)?.name} y aportar su contexto a esta pregunta</label><p>{worldPreview?`Función registrada: ${worldPreview.role}. En conversación y diseño Qwen, el perfil se añade al prompt de sistema. No supone ejecución autónoma ni altera otros motores.`:'Cargando el perfil del roster…'} Al marcarlo se incluirán el estado fresco del mundo, eventos observados y hasta ocho memorias personales guardadas para este habitante. Si no hay telemetría reciente, su estado será desconocido. Los ejecutores solo se despachan para funciones compatibles.</p>{worldError?<p role="alert">{worldError}</p>:worldPreview?<div><p>Estado actual: {worldPreview.worldState?.status==='fresh'?'telemetría reciente reportada':worldPreview.worldState?.status==='stale'?'señal obsoleta; estado desconocido':'sin señal fresca; estado desconocido'}.</p><ul>{worldPreview.observations.length?worldPreview.observations.map(item=><li key={item.referencia}>{item.referencia} · {item.fecha}</li>):<li>Sin observaciones históricas registradas.</li>}</ul></div>:<p>Cargando observaciones…</p>}</div>}
-     <div style={{marginBottom:8,fontSize:13}}>Lía utiliza la conversación principal de Atlas Unificado. Si el motor local está desconectado, tu mensaje queda en cola y no se inventa una respuesta de otro motor.</div><form className={styles.composer} onSubmit={event=>void submit(event)}><textarea ref={inputRef} value={draft} onChange={event=>setDraft(event.target.value)} onKeyDown={keyDown} rows={2} maxLength={6000} disabled={submitting||loadingThread} placeholder={signedIn?'Pregunta lo que quieras o cuéntale qué quieres crear…':'Tu próxima idea empieza aquí…'} aria-label="Mensaje para Atlas"/><div className={styles.composerTools}><button type="button" className={`${styles.internetToggle} ${internet?styles.internetOn:''}`} onClick={()=>setInternet(previous=>!previous)} disabled={busy} aria-pressed={internet} title="Pedir una consulta de fuentes públicas para este mensaje"><Icon name="globe" size={15}/>Internet<span className={styles.switchTrack}><i/></span></button><span className={styles.composerHint}>{draft.length>5500?`${draft.length}/6000`:'Qwen · motor local'}</span>{job?<button type="button" className={styles.stopButton} disabled={cancelling} onClick={()=>void cancel()}><span>■</span>{cancelling?'Deteniendo':'Detener'}</button>:<button type="submit" className={styles.sendButton} disabled={!signedIn||!draft.trim()||busy} aria-label="Enviar mensaje"><Icon name="arrow" size={20}/></button>}</div></form>
-     <div className={styles.belowComposer}><span>La web y tu historial están en la nube. Qwen responde desde tu PC; debe estar encendido.</span><span className={styles.shortcut}>↵ Enviar <b>·</b> ⇧↵ Nueva línea</span></div>
+     <div style={{marginBottom:8,fontSize:13}}>Lía utiliza la conversación principal de Atlas Unificado. Si el motor local está desconectado, tu mensaje queda en cola y no se inventa una respuesta de otro motor.</div><form className={styles.composer} onSubmit={event=>void submit(event)}><textarea ref={inputRef} value={draft} onChange={event=>setDraft(event.target.value)} onKeyDown={keyDown} rows={2} maxLength={6000} disabled={submitting||loadingThread||deletingConversation!==null} placeholder={signedIn?'Pregunta lo que quieras o cuéntale qué quieres crear…':'Tu próxima idea empieza aquí…'} aria-label="Mensaje para Atlas"/><div className={styles.composerTools}><button type="button" className={`${styles.internetToggle} ${internet?styles.internetOn:''}`} onClick={()=>setInternet(previous=>!previous)} disabled={busy} aria-pressed={internet} title="Pedir una consulta de fuentes públicas para este mensaje"><Icon name="globe" size={15}/>Internet<span className={styles.switchTrack}><i/></span></button><span className={styles.composerHint}>{draft.length>5500?`${draft.length}/6000`:'Qwen · motor local'}</span>{job?<button type="button" className={styles.stopButton} disabled={cancelling} onClick={()=>void cancel()}><span>■</span>{cancelling?'Deteniendo':'Detener'}</button>:<button type="submit" className={styles.sendButton} disabled={!signedIn||!draft.trim()||busy} aria-label="Enviar mensaje"><Icon name="arrow" size={20}/></button>}</div></form>
+     <div className={styles.belowComposer}><span>El historial está en la nube y caduca a los 90 días sin abrirlo ni recibir o enviar mensajes; el borrado físico requiere la limpieza programada. Se conservan vídeos y proyectos. Para responder se envían al PC tu mensaje y contexto reciente.</span><span className={styles.shortcut}>↵ Enviar <b>·</b> ⇧↵ Nueva línea</span></div>
      {error?<div className={styles.error} role="alert"><span>!</span><p>{error}</p><button type="button" onClick={()=>setError('')} aria-label="Cerrar aviso"><Icon name="close" size={14}/></button></div>:null}
      <p className={styles.statusLine} role="status">{statusText||'Atlas puede equivocarse. Contrasta lo importante.'}</p>
     </div>

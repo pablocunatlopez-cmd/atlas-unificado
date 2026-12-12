@@ -51,3 +51,17 @@ test('the roster and scene share phase-specific work instead of showing every ex
  assert.equal(wrongPhase.workVerified,false);
  assert.equal(wrongPhase.reason,'wrong_phase');
 });
+
+test('terminal observations belong only to the matching phase and require a fresh connection',()=>{
+ const at='2026-11-02T12:00:00.000Z';
+ for(const result of ['passed','failed']){
+  const state={at,connected:true,processes:[{id:'experience',state:result,phase:'apply',counters:{accepted:3}}]};
+  assert.equal(processForResident(state,residentById('lab-bench'),{ageMs:0}).state,result);
+  const other=processForResident(state,residentById('mind-desk'),{ageMs:0});
+  assert.equal(other.state,'waiting');assert.equal(other.reason,'wrong_phase');assert.equal(other.phase,undefined);assert.equal(other.counters,undefined);
+  for(const [value,ageMs,reason] of [[state,76000,'stale'],[{...state,connected:false},0,'disconnected']]){
+   const hidden=processForResident(value,residentById('lab-bench'),{ageMs});
+   assert.equal(hidden.state,'waiting');assert.equal(hidden.reason,reason);assert.equal(hidden.counters,undefined);
+  }
+ }
+});

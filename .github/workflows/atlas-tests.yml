@@ -31,3 +31,28 @@ jobs:
         run: npm test
       - name: Run cloud conversation and runtime tests
         run: node --test cloud/lib/cloud/queue.test.mjs cloud/lib/core/lia-runtime.test.mjs cloud/lib/core/resident-conversation.test.mjs
+
+  cloud:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: cloud
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.20.0'
+      - name: Install locked cloud dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Run cloud tests
+        run: node scripts/test-cloud.mjs
+      - name: Run cloud lint
+        run: pnpm exec eslint . --ignore-pattern dist --ignore-pattern .next --quiet
+      - name: Check types
+        run: pnpm exec tsc --noEmit --incremental false
+      - name: Build cloud
+        run: pnpm run build
