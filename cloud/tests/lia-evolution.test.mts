@@ -24,7 +24,7 @@ test('the capability map separates implemented, partial and research work',()=>{
  assert.equal(status.house,'implemented');
  assert.equal(status.memory,'partial');
  assert.equal(status.music,'partial');
- for(const id of ['music-spatial','body','ai'])assert.equal(status[id],'research',id);
+ for(const id of ['music-spatial','body','avatar','ai'])assert.equal(status[id],'research',id);
  assert.ok(LIA_EVOLUTION_STAGES.some(stage=>stage.id==='body-design'&&stage.status==='next'));
  assert.ok(LIA_EVOLUTION_STAGES.some(stage=>stage.id==='print'&&stage.status==='research'));
 });
@@ -35,11 +35,14 @@ test('asking Lía about purpose or evolution returns the bounded charter reply',
  assert.match(reply.answer,/respeto, cuidado y sin dañar/);
  assert.match(reply.answer,/no un cuerpo físico/);
  assert.match(reply.answer,/impresora 3D conectada/);
+ assert.match(reply.answer,/CAD paramétrico/);
+ assert.match(reply.answer,/no envía trabajos a la impresora/);
  assert.match(reply.answer,/música 3D\/espacial/);
  assert.match(reply.answer,/IA propia/);
  assert.doesNotMatch(reply.answer,/ya tengo un cuerpo|puedo imprimir ahora|soy consciente|inteligencia general propia/i);
  assert.ok(reply.unknowns.length>=3);
  assert.ok(reply.nextSteps.some(step=>/Carta de evolución/.test(step)));
+ assert.ok(reply.nextSteps.some(step=>/análisis del avatar físico/i.test(step)));
  const combined=makeReply('¿Qué capacidades tendrás cuando evoluciones?',initialState(),[]);
  assert.match(combined.answer,/no un cuerpo físico/);
 });

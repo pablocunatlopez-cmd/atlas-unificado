@@ -170,6 +170,12 @@ El [resumen maestro](ATLAS_MASTER_OVERVIEW.md) añade otras funciones documentad
 
 **Saggy/Siggy** aparece en algunas conversaciones, pero no tiene una entrada en el inventario ni una función atribuible con evidencia. No se le asigna rol en este catálogo.
 
+### 4.5 Perfiles propuestos para el avatar físico de Lía
+
+El [análisis del avatar y el taller](LIA_PHYSICAL_AVATAR_ROADMAP.md) propone seis perfiles ficticios para cubrir diseño, mecanismos, medición, geometría, materiales y herramientas. Sus referencias históricas son inspiraciones de método, no simulaciones ni personajes basados en la personalidad de personas reales.
+
+**Bruna, Jaz, Haytham, Kira, Mica y Grace no están en `residents.js`, no son agentes activos y no cuentan como habitantes.** Solo se incorporarán al roster si cada perfil tiene una función de código acotada, contrato verificable, pruebas y telemetría que demuestre trabajo real. La autoridad de impresión seguirá siendo humana.
+
 ## 5. Las diez salas y las superficies actuales
 
 Las diez salas del código coinciden con las diez del diseño reciente:
@@ -217,4 +223,4 @@ El código actual expone cuatro superficies principales —`/` (casa), `/chat/`,
 4. No asignar una función histórica dudosa sin evidencia.
 5. No añadir memorias privadas, conversaciones, rutas personales ni credenciales.
 
-Véase también [la identidad y el ciclo de Lía](LIA_TRIAD_RUNTIME.md), [la memoria y sus ámbitos](MEMORY_SCOPES.md), [el contrato de telemetría](PROCESS_TELEMETRY_CONTRACT.md) y [el roadmap](IMPLEMENTATION_ROADMAP.md).
+Véase también [la identidad y el ciclo de Lía](LIA_TRIAD_RUNTIME.md), [la memoria y sus ámbitos](MEMORY_SCOPES.md), [el contrato de telemetría](PROCESS_TELEMETRY_CONTRACT.md), [el roadmap](IMPLEMENTATION_ROADMAP.md) y [el análisis del avatar físico](LIA_PHYSICAL_AVATAR_ROADMAP.md).
