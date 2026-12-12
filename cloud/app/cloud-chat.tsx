@@ -99,7 +99,7 @@ const delay=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
 
 export default function CloudChat({signedIn,displayName,signInPath}:Props){
  const[motor,setMotor]=useState<MotorStatus>({online:false});const[motorRead,setMotorRead]=useState(false);
- const[conversations,setConversations]=useState<Conversation[]>([]);const[archiveLoading,setArchiveLoading]=useState(signedIn);const[archiveError,setArchiveError]=useState('');
+ const[conversations,setConversations]=useState<Conversation[]>([]);const[archiveLoading,setArchiveLoading]=useState(signedIn);const[archiveError,setArchiveError]=useState('');const[deletingConversation,setDeletingConversation]=useState<string|null>(null);
  const[conversationId,setConversationId]=useState<string|null>(null);const[title,setTitle]=useState('Una nueva conversación');const[messages,setMessages]=useState<Message[]>([]);const[visibleLimit,setVisibleLimit]=useState(80);
  const[draft,setDraft]=useState('');const[internet,setInternet]=useState(false);const[sidebarOpen,setSidebarOpen]=useState(false);
  const[residentId,setResidentId]=useState<string|null>(null);const[worldResult,setWorldResult]=useState<{residentId:string;value:WorldContext|null;error:string}>({residentId:'',value:null,error:''});const[includeWorld,setIncludeWorld]=useState(false);
@@ -190,6 +190,19 @@ export default function CloudChat({signedIn,displayName,signInPath}:Props){
   catch(problem){if(sequence.current===current)setError(problem instanceof Error?problem.message:'No se pudo abrir esta conversación.');}
   finally{if(sequence.current===current)setLoadingThread(false);}
  }
+ async function deleteConversation(item:Conversation){
+  if(!signedIn||busy||deletingConversation)return;
+  const label=item.title||'Conversación de Atlas';
+  if(!window.confirm(`¿Eliminar «${label}»? Se borrarán sus mensajes y memorias vinculadas. Los vídeos y proyectos guardados se conservarán.`))return;
+  setDeletingConversation(item.id);setError('');setNotice('');
+  try{
+   await readJson(`/api/cloud/conversations/${encodeURIComponent(item.id)}`,{method:'DELETE',signal:AbortSignal.timeout(15000)});
+   setConversations(previous=>previous.filter(conversation=>conversation.id!==item.id));
+   if(conversationId===item.id)newConversation();
+   setNotice('Conversación eliminada. Los vídeos y proyectos guardados se conservan.');
+  }catch(problem){setError(problem instanceof Error?problem.message:'No se pudo eliminar la conversación.');}
+  finally{setDeletingConversation(null);}
+ }
  function newConversation(){
   if(sending.current)return;sequence.current++;pollAbort.current?.abort();setConversationId(null);setTitle('Una nueva conversación');setMessages([]);setDraft('');setResidentId(null);setIncludeWorld(false);setJob(null);setPolling(false);setSidebarOpen(false);setError('');setNotice('');retry.current=null;pendingText.current='';setVisibleLimit(80);inputRef.current?.focus();
  }
@@ -264,7 +277,10 @@ export default function CloudChat({signedIn,displayName,signInPath}:Props){
      {archiveLoading&&!conversations.length?<p className={styles.archiveEmpty}>Cargando tus conversaciones…</p>:null}
      {archiveError?<div className={styles.archiveEmpty}>{archiveError}<button type="button" onClick={()=>void refreshArchive()}>Volver a intentar</button></div>:null}
      {!archiveLoading&&!archiveError&&!conversations.length?<p className={styles.archiveEmpty}>Las ideas empiezan con una conversación.</p>:null}
-     <div className={styles.threadList}>{conversations.map(item=><button type="button" key={item.id} className={item.id===conversationId?styles.selectedThread:''} onClick={()=>void openConversation(item)} disabled={submitting}><Icon name="chat" size={14}/><span>{item.title||'Conversación de Atlas'}</span></button>)}</div>
+     <div className={styles.threadList}>{conversations.map(item=><div className={styles.threadRow} key={item.id}>
+      <button type="button" className={`${styles.threadOpen} ${item.id===conversationId?styles.selectedThread:''}`} onClick={()=>void openConversation(item)} disabled={submitting||deletingConversation!==null}><Icon name="chat" size={14}/><span>{item.title||'Conversación de Atlas'}</span></button>
+      <button type="button" className={styles.threadDelete} onClick={()=>void deleteConversation(item)} disabled={busy||deletingConversation!==null} aria-label={`Eliminar conversación: ${item.title||'Conversación de Atlas'}`} title="Eliminar conversación">{deletingConversation===item.id?'…':'×'}</button>
+     </div>)}</div>
     </>}
    </section>
    <div className={styles.sidebarFoot}><div className={styles.methodNote}><span>✓</span><div>La honestidad es el método<small>Hechos, hipótesis y límites a la vista.</small></div></div><div className={styles.motorCard}><span className={`${styles.dot} ${motor.online?styles.online:''}`}/><div><strong>{motorLabel}</strong><small>{motor.modelName||'Motor Qwen local'}</small></div></div>{signedIn?<div className={styles.profile}><span>{firstName.slice(0,1).toUpperCase()}</span><div>{firstName}<small>Historial privado en la nube</small></div><a href="/signout-with-chatgpt?return_to=%2F" title="Cerrar sesión" aria-label="Cerrar sesión">↗</a></div>:<a className={styles.sidebarSignIn} href={signInPath} target="_top">Entrar en tu espacio <span>↗</span></a>}</div>

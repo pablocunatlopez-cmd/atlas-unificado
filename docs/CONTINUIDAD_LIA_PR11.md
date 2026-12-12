@@ -116,6 +116,13 @@ en sus dos trabajos. Los eventos automáticos del PR quedaron en
 posteriores ni el despliegue. La casa deja de presentar resultados antiguos
 como estado actual y limita la atribución terminal a la fase del puesto.
 
+La rama añade borrado manual de conversaciones desde el historial: exige sesión
+del mismo origen, solo elimina datos del propietario, rechaza conversaciones
+con trabajos activos y conserva vídeos y proyectos terminados. También retira
+la referencia al contraste de investigación asociado; los expedientes, copias
+en otros turnos y copias de seguridad permanecen aparte. La limpieza física
+programada sigue siendo opt-in y no se ha habilitado en producción.
+
 La ficha de investigación recupera una ejecución y sus extractos por enlace
 privado, incluso fuera de los 18 intentos recientes. Al recibir una URL compatible
 de GitHub intenta resolver el commit sin afirmar que ese código se haya leído o

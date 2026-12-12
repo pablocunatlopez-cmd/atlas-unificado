@@ -222,6 +222,31 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
   const rows=await all('SELECT id,title,updated_at FROM cloud_conversations WHERE user_id=? AND updated_at>? ORDER BY updated_at DESC,id LIMIT 100',userId,now()-CONVERSATION_RETENTION_MS);
   return {conversations:rows.map(row=>({id:row.id,title:row.title,updatedAt:new Date(row.updated_at).toISOString()}))};
  }
+ async function deleteConversation(userId,id){
+  await ownedConversation(userId,id);
+  const at=now(),cutoff=at-CONVERSATION_RETENTION_MS;
+  const activeJob=await one(`SELECT id FROM cloud_jobs WHERE conversation_id=? AND user_id=? AND status IN ${active} LIMIT 1`,id,userId);
+  if(activeJob)fail('Detén o espera a que termine el trabajo antes de eliminar esta conversación.',409);
+  const eligible=`id=? AND user_id=? AND updated_at>? AND NOT EXISTS
+   (SELECT 1 FROM cloud_jobs j WHERE j.conversation_id=cloud_conversations.id AND j.status IN ${active})`;
+  const guard=`EXISTS (SELECT 1 FROM cloud_conversations WHERE ${eligible})`;
+  const args=[id,userId,cutoff];
+  const batch=await db.batch([
+   statement(`INSERT OR IGNORE INTO saved_videos(id,user_id,created_at)
+    SELECT id,user_id,created_at FROM cloud_jobs WHERE conversation_id=? AND user_id=? AND kind='video' AND status='completed'
+    AND CASE WHEN json_valid(result) THEN json_extract(result,'$.video.artifactId')=id ELSE 0 END AND ${guard}`,id,userId,...args),
+   statement(`UPDATE research_runs SET content=json_remove(content,'$.contrastRequestId','$.contrastDispatchUntil','$.contrastDispatchToken')
+    WHERE CASE WHEN json_valid(content) THEN json_extract(content,'$.contrastRequestId') IN
+    (SELECT request_id FROM cloud_jobs WHERE conversation_id=? AND user_id=? AND kind='research') ELSE 0 END AND ${guard}`,id,userId,...args),
+   statement(`DELETE FROM lia_memories WHERE user_id=? AND source_message_id IN
+    (SELECT id FROM cloud_messages WHERE conversation_id=?) AND ${guard}`,userId,id,...args),
+   statement(`DELETE FROM cloud_messages WHERE conversation_id=? AND ${guard}`,id,...args),
+   statement(`DELETE FROM cloud_jobs WHERE conversation_id=? AND user_id=? AND ${guard}`,id,userId,...args),
+   statement(`DELETE FROM cloud_conversations WHERE ${eligible}`,...args),
+  ]);
+  if(!(Number(batch.at(-1)?.meta?.changes??batch.at(-1)?.changes??0)>0))fail('La conversación cambió o tiene trabajo activo. Vuelve a cargar el historial.',409);
+  return {deleted:true,conversationId:id};
+ }
  async function conversation(userId,id){
   if(!validId(id))fail('Conversación no encontrada.',404);
   const at=now(),row=await statement('UPDATE cloud_conversations SET updated_at=MAX(updated_at,?) WHERE id=? AND user_id=? AND updated_at>? RETURNING id,title,updated_at',at,id,userId,at-CONVERSATION_RETENTION_MS).first();
@@ -411,5 +436,5 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
   const rows=await all('SELECT id,process_id,state,phase,text,at,created_at FROM resident_memories WHERE resident_id=? ORDER BY created_at DESC,id LIMIT ?',residentId,RESIDENT_MEMORY_LIMIT);
   return {residentId,memories:rows.map(row=>({id:row.id,processId:row.process_id,state:row.state,phase:row.phase||null,text:row.text,at:row.at,observedAt:new Date(row.created_at).toISOString()})),worldState:await residentWorldState(residentId)};
  }
- return {enqueue,status,conversations,conversation,conversationExecutionEvents,getJob,cancel,heartbeat,claim,complete,fail:failJob,observeResidentEvents,observeResidentWorldEvents,residentMemories,saveConversationMemory,deleteConversationMemory,savedVideos,hasSavedVideo,expireConversations};
+ return {enqueue,status,conversations,conversation,deleteConversation,conversationExecutionEvents,getJob,cancel,heartbeat,claim,complete,fail:failJob,observeResidentEvents,observeResidentWorldEvents,residentMemories,saveConversationMemory,deleteConversationMemory,savedVideos,hasSavedVideo,expireConversations};
 }

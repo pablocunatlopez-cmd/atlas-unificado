@@ -51,7 +51,12 @@ vinculadas. El borrado físico requiere desplegar la migración y configurar la
 tarea; no se ha verificado en el alojamiento real. Los vídeos terminados y los
 proyectos se conservan, como también pueden conservarse copias en proyectos,
 instantáneas de otras conversaciones o copias de seguridad del proveedor.
-No hay botón de borrado de conversaciones en la interfaz actual.
+Puedes borrar manualmente una conversación desde el historial del chat; se
+eliminan mensajes, solicitudes y memorias personales vinculadas. Los trabajos
+activos deben terminar o detenerse primero. Los vídeos y proyectos guardados,
+expedientes de investigación, copias en otras conversaciones y copias de
+seguridad del proveedor se conservan; el borrado tampoco retira datos ya
+enviados al PC.
 
 El PC recibe el mensaje y una ventana acotada de la conversación para
 responder. Las memorias seleccionadas pueden borrarse por separado, sin borrar

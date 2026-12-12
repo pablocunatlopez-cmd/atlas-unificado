@@ -7,11 +7,13 @@ después del vencimiento; si la tarea falla o no está configurada, no ocurre.
 Las reservas en ejecución aún vigentes se omiten hasta que terminen o caduquen.
 
 La limpieza elimina mensajes, solicitudes y memorias ligadas a sus mensajes.
-Los proyectos del taller y vídeos terminados se conservan. Los vídeos cuya
-conversación se borró aparecen en **Cine → Vídeos conservados**. Las
-instantáneas ya copiadas en otras conversaciones, los proyectos y las copias
-de seguridad del proveedor no se borran con la conversación. La interfaz no
-dispone todavía de borrado manual de conversaciones.
+El historial permite borrar manualmente una conversación. La acción elimina
+esos mismos datos y no está permitida mientras haya trabajo en cola o en
+ejecución. Los proyectos del taller y vídeos terminados se conservan; los
+vídeos cuya conversación se borró aparecen en **Cine → Vídeos conservados**.
+Los expedientes de investigación, instantáneas ya copiadas en otras
+conversaciones y copias de seguridad del proveedor no se borran con la
+conversación. El borrado no puede retirar datos que ya se enviaron al PC.
 
 ## Preparación antes de activarla
 

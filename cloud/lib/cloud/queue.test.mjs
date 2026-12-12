@@ -93,6 +93,41 @@ test('reopening a conversation restores stored runtime metadata for all its answ
  await assert.rejects(queue.conversation('other',conversationId),error=>error.status===404);
  await assert.rejects(queue.conversation('owner',other.conversationId),error=>error.status===404);
 });
+test('deleting a conversation removes its messages, jobs and personal memory while preserving finished assets',async t=>{
+ const {queue,sqlite,now}=fixture(t),first=await queue.enqueue('owner',next('Guarda este recuerdo.',{worldResidentId:'lab-bench'}));
+ const projectAt=new Date(now()).toISOString();
+ sqlite.prepare('INSERT INTO studio_projects(id,user_id,title,mode,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').run('project-retained','owner','Proyecto retenido','3d',1,projectAt,projectAt);
+ sqlite.prepare('INSERT INTO studio_versions(id,project_id,version,content,created_at) VALUES(?,?,?,?,?)').run('project-retained-v1','project-retained',1,'{}',projectAt);
+ const {job:firstJob}=await queue.claim(bridge);await queue.complete({jobId:firstJob.id,leaseToken:firstJob.leaseToken,result});
+ await queue.saveConversationMemory('owner',first.conversationId,{residentId:'lab-bench',messageId:firstJob.id+'-user',category:'DESCONOCIDO'});
+ const video=await queue.enqueue('owner',next('Genera un vídeo.',{conversationId:first.conversationId,kind:'video'}));
+ const {job:videoJob}=await queue.claim(bridge);
+ await queue.complete({jobId:videoJob.id,leaseToken:videoJob.leaseToken,result:{...result,video:{artifactId:videoJob.id}}});
+ const contrastRequestId=crypto.randomUUID();
+ sqlite.prepare("INSERT INTO research_runs(id,request_id,status,content,created_at) VALUES(?,?,?,?,?)").run('run-1','run-1','Sin novedad',JSON.stringify({id:'run-1',contrastRequestId}),now());
+ await queue.enqueue('owner',next('Contrasta el expediente.',{conversationId:first.conversationId,kind:'research',requestId:contrastRequestId}));
+ const {job:researchJob}=await queue.claim(bridge);
+ await queue.complete({jobId:researchJob.id,leaseToken:researchJob.leaseToken,result});
+ const removed=await queue.deleteConversation('owner',first.conversationId);
+ assert.deepEqual(removed,{deleted:true,conversationId:first.conversationId});
+ await assert.rejects(queue.conversation('owner',first.conversationId),error=>error.status===404);
+ await assert.rejects(queue.getJob('owner',firstJob.id),error=>error.status===404);
+ assert.equal(sqlite.prepare('SELECT count(*) AS n FROM cloud_messages WHERE conversation_id=?').get(first.conversationId).n,0);
+ assert.equal(sqlite.prepare('SELECT count(*) AS n FROM lia_memories WHERE user_id=?').get('owner').n,0);
+ assert.equal(sqlite.prepare('SELECT count(*) AS n FROM cloud_jobs WHERE conversation_id=?').get(first.conversationId).n,0);
+ assert.equal(await queue.hasSavedVideo('owner',videoJob.id),true);
+ assert.equal(sqlite.prepare('SELECT count(*) AS n FROM studio_projects').get().n,1);
+ assert.equal(sqlite.prepare('SELECT count(*) AS n FROM studio_versions').get().n,1);
+ assert.equal(JSON.parse(sqlite.prepare("SELECT content FROM research_runs WHERE id='run-1'").get().content).contrastRequestId,undefined);
+ await assert.rejects(queue.deleteConversation('another-user',first.conversationId),error=>error.status===404);
+});
+test('conversation deletion refuses active work and never removes another user conversation',async t=>{
+ const {queue,sqlite}=fixture(t),item=await queue.enqueue('owner',next('Pregunta activa.'));
+ await assert.rejects(queue.deleteConversation('other',item.conversationId),error=>error.status===404);
+ await assert.rejects(queue.deleteConversation('owner',item.conversationId),error=>error.status===409);
+ assert.equal(sqlite.prepare('SELECT count(*) AS n FROM cloud_conversations WHERE id=?').get(item.conversationId).n,1);
+ assert.equal((await queue.conversation('owner',item.conversationId)).messages.length,1);
+});
 test('shared provenance survives completion and restoration without claiming verification or exposing source data',async t=>{
  const {queue}=fixture(t),accepted=await queue.enqueue('owner',next());
  const {job}=await queue.claim(bridge);

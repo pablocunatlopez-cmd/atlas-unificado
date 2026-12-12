@@ -108,6 +108,24 @@ test('contrast creation and cancellation require the owner and same-origin sessi
  state.owner=undefined;assert.equal((await api.POST(request())).status,403);assert.equal(state.started,1);assert.equal(state.cancelled,1);
 });
 
+test('conversation deletion is authenticated, same-origin and limited to the caller-owned conversation',async()=>{
+ const state={user:null,deletions:[]};
+ const api=route('../../app/api/cloud/conversations/[id]/route.ts',{
+  '@/lib/cloud/http':{
+   cloudUser:async request=>{if(request&&!['https://atlas.test'].includes(request.headers.get('origin')))throw new CloudQueueError('Origen no autorizado.',403);if(!state.user)throw new CloudQueueError('Inicia sesión.',401);return {userId:state.user};},
+   cloudJson:json,cloudError:error=>json({error:error.message},error.status||503),
+   queue:()=>({deleteConversation:async(user,id)=>{if(user!=='owner'||id!=='conversation-id')throw new CloudQueueError('Conversación no encontrada.',404);state.deletions.push(id);return {deleted:true,conversationId:id};}}),
+  },
+ });
+ const request=(origin='https://atlas.test')=>new Request('https://atlas.test/api/cloud/conversations/conversation-id',{method:'DELETE',headers:{origin}}),context={params:Promise.resolve({id:'conversation-id'})};
+ assert.equal((await api.DELETE(request(),context)).status,401);
+ state.user='other';assert.equal((await api.DELETE(request(),context)).status,404);assert.equal(state.deletions.length,0);
+ state.user='owner';assert.equal((await api.DELETE(request('https://evil.test'),context)).status,403);
+ const response=await api.DELETE(request(),context);
+ assert.equal(response.status,200);assert.deepEqual(await response.json(),{deleted:true,conversationId:'conversation-id'});
+ assert.deepEqual(state.deletions,['conversation-id']);
+});
+
 test('retention route only runs with its independent service token outside a browser',async()=>{
   const state={runs:0},token='t'.repeat(32);
   const api=route('../../app/api/cloud/retention/route.ts',{
