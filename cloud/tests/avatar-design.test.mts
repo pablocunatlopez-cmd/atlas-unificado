@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {avatarSketch,avatarToGltf,DEFAULT_AVATAR_DESIGN,parseAvatarDesign} from '../lib/studio/avatar-design.ts';
+import {LIA_IDENTITY} from '../public/house/lia-identity.js';
 
 test('avatar design survives a JSON round trip and reproduces the same sketch',()=>{
  const original=parseAvatarDesign(DEFAULT_AVATAR_DESIGN);
@@ -43,6 +44,9 @@ test('the exported glTF has named components, metre dimensions and no scene floo
  assert.ok(Math.abs(yMax-design.parameters.heightMm/1000)<1e-12);
  for(const node of gltf.nodes)assert.ok(Math.abs(node.scale[2]*2-design.parameters.depthMm/1000)<1e-12);
  assert.deepEqual(gltf.extras.parameters,design.parameters);
+ assert.deepEqual(gltf.extras.identity.vertices,LIA_IDENTITY.vertices.map(({id,component,domain,meaning})=>({id,component,domain,meaning})));
+ assert.equal(gltf.extras.identity.name,LIA_IDENTITY.name);
+ assert.match(gltf.extras.identity.spiral,/tangencialmente/);
  const deeper=avatarToGltf({...design,parameters:{...design.parameters,depthMm:80}});
  assert.ok(deeper.nodes.every(node=>Math.abs(node.scale[2]*2-.08)<1e-12));
 });

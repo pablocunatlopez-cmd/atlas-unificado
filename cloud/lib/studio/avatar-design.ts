@@ -1,6 +1,7 @@
 import {z} from 'zod';
 import {sceneToGltf} from './gltf.ts';
 import {buildScene,parseBrief,type SceneObject} from './scene.ts';
+import {LIA_IDENTITY} from '../../public/house/lia-identity.js';
 
 const parametersSchema=z.object({
  heightMm:z.number().finite().min(100).max(500),
@@ -81,6 +82,9 @@ export function avatarToGltf(design:AvatarDesign){
  return {...gltf,extras:{
   format:'atlas-lia-avatar',version:parsed.version,sourceUnits:parsed.units,
   parameters:parsed.parameters,
+  identity:{name:LIA_IDENTITY.name,system:LIA_IDENTITY.system,
+   vertices:LIA_IDENTITY.vertices.map(({id,component,domain,meaning})=>({id,component,domain,meaning})),
+   spiral:'Marco conceptual de comprensión: las ramas nacen tangencialmente y los intervalos entre sucesos representan el tiempo en el modelo.'},
   note:'Prototipo visual de cajas en metros; no es CAD ni una pieza validada para impresión.',
  }};
 }
