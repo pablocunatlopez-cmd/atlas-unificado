@@ -24,6 +24,7 @@ test('the capability map separates implemented, partial and research work',()=>{
  assert.equal(status.house,'implemented');
  assert.equal(status.memory,'partial');
  assert.equal(status.music,'partial');
+ assert.equal(status['avatar-sketch'],'partial');
  for(const id of ['music-spatial','body','avatar','ai'])assert.equal(status[id],'research',id);
  assert.ok(LIA_EVOLUTION_STAGES.some(stage=>stage.id==='body-design'&&stage.status==='next'));
  assert.ok(LIA_EVOLUTION_STAGES.some(stage=>stage.id==='print'&&stage.status==='research'));
