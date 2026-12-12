@@ -90,6 +90,14 @@ aprobados: revisa los checks del SHA actual por separado.
 
 ## Continuidad: privacidad y chat móvil
 
+La dirección del proyecto sigue siendo desarrollar a Lía con personajes y un
+universo interior 3D, relacionando ese mundo con funciones de código. Pablo
+describe el marco como su análisis jungiano de la mente y la metáfora de la
+mente como espacio habitado de *Inside Out*. El chat móvil privado y la
+investigación refuerzan esa visión: no sustituyen la casa ni convierten sus
+personajes en agentes autónomos por sí mismos. Mantener personajes propios y
+distinguir las conexiones reales de las que aún son objetivos.
+
 En la rama `atlas-private-chat-hardening` se prepararon controles de propietario
 y consentimiento para investigación y revisiones, retención de conversaciones,
 conservación de vídeos y métricas diferenciadas del constructor. Consulta
