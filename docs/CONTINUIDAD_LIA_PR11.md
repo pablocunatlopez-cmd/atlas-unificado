@@ -82,11 +82,11 @@ cloud correctas, TypeScript y compilación correctos, y lint sin errores con
 `--quiet`. La prueba del barrio ejecuta un plan validado con ocho objetos
 adicionales en un runtime simulado y comprueba la recogida y el reinicio.
 
-El workflow `.github/workflows/atlas-tests.yml` se amplió para ejecutar la suite
-cloud completa (`node scripts/test-cloud.mjs`), TypeScript y el build además de
-las pruebas raíz. No ejecuta lint. El resultado histórico de `workflow_dispatch`
-no demuestra que los checks automáticos del PR ni los workflows actuales estén
-aprobados: revisa los checks del SHA actual por separado.
+El workflow `.github/workflows/atlas-tests.yml` ejecuta la suite cloud completa
+(`node scripts/test-cloud.mjs`), lint, TypeScript y el build además de las
+pruebas raíz. El resultado histórico de `workflow_dispatch` no demuestra que
+los checks automáticos del PR ni los workflows actuales estén aprobados:
+revisa los checks del SHA actual por separado.
 
 ## Continuidad: privacidad y chat móvil
 

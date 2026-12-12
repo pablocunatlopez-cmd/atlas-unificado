@@ -50,6 +50,8 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Run cloud tests
         run: node scripts/test-cloud.mjs
+      - name: Run cloud lint
+        run: pnpm exec eslint . --ignore-pattern dist --ignore-pattern .next --quiet
       - name: Check types
         run: pnpm exec tsc --noEmit --incremental false
       - name: Build cloud
