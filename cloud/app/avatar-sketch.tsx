@@ -48,7 +48,7 @@ export default function AvatarSketch(){
   <div><span className={styles.kicker}>LÍA · EXPERIMENTO LOCAL</span><h2 id="avatar-sketch-title">Boceto paramétrico</h2>
    <p>Explora proporciones y exporta un prototipo 3D de cajas. El dibujo frontal es esquemático y redondeado; el glTF usa cajas rectas. No es CAD ni una pieza para imprimir.</p></div>
   <details><summary>La espiral y los tres vértices</summary>
-   <p>La espiral representa la comprensión en el tiempo: sus ramas nacen tangencialmente y los intervalos entre sucesos forman el tiempo en este modelo conceptual.</p>
+   <p>La espiral representa la comprensión: el tiempo es su tangente local, sus ramas nacen tangencialmente y los intervalos entre sucesos forman el tiempo en este modelo conceptual.</p>
    <ul>{LIA_IDENTITY.vertices.map(vertex=><li key={vertex.id}><strong>{vertex.component} · {vertex.domain}:</strong> {vertex.meaning}.</li>)}</ul>
    <p>El glTF incluye este contexto como metadatos; no implementa por sí solo memoria, procesos ni una simulación temporal.</p>
   </details>

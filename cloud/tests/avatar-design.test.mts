@@ -47,6 +47,7 @@ test('the exported glTF has named components, metre dimensions and no scene floo
  assert.deepEqual(gltf.extras.identity.vertices,LIA_IDENTITY.vertices.map(({id,component,domain,meaning})=>({id,component,domain,meaning})));
  assert.equal(gltf.extras.identity.name,LIA_IDENTITY.name);
  assert.match(gltf.extras.identity.spiral,/tangencialmente/);
+ assert.match(gltf.extras.identity.spiral,/tiempo es la tangente local/);
  const deeper=avatarToGltf({...design,parameters:{...design.parameters,depthMm:80}});
  assert.ok(deeper.nodes.every(node=>Math.abs(node.scale[2]*2-.08)<1e-12));
 });

@@ -52,6 +52,32 @@ test('neighborhood game provides a complete clear exploration route',()=>{
  assert.match(hud.textContent,/Completado · 8\/8/);
  events.keydown({key:'r',preventDefault:()=>{}});frame();frame();assert.match(hud.textContent,/0 \/ 8/);
 });
+test('ERAS provides a reproducible symbolic time journey with a clear playable route',()=>{
+ const prompt='ERAS: videojuego de exploración de la espiral temporal';
+ const brief=parseBrief(prompt,'game',17),scene=buildScene(brief);
+ assert.equal(brief.variant,'eras');
+ assert.deepEqual(scene,buildScene(parseBrief(prompt,'game',17)));
+ assert.notDeepEqual(scene,buildScene(parseBrief(prompt,'game',18)));
+ assert.equal(scene.objects.filter(o=>o.tag==='goal').length,8);
+ assert.ok(scene.objects.length<=32);
+ for(const goal of scene.objects.filter(o=>o.tag==='goal'))for(const obstacle of scene.objects.filter(o=>o.tag==='obstacle')){
+  const radius=Math.max(obstacle.size[0],obstacle.size[2])+.38;
+  assert.ok(Math.hypot(goal.position[0]-obstacle.position[0],goal.position[2]-obstacle.position[2])>radius+1.2);
+ }
+ assert.throws(()=>validateCreativePlan({title:'ERAS',variant:'eras',lighting:'day',palette:'Blanco',objects:[{type:'box',position:[0,1,-8],size:[1,1,1],material:1,yaw:0}]},'game'),/bloquea el recorrido/);
+ const p=generateProject(prompt,'game',{seed:17}),callbacks:((time:number)=>void)[]=[],events:Record<string,(event:unknown)=>void>={};
+ const gl=new Proxy({createShader:()=>({}),createProgram:()=>({}),getShaderParameter:()=>true,getProgramParameter:()=>true,getUniformLocation:()=>0}, {get:(object,key)=>key in object?Reflect.get(object,key):typeof key==='string'&&key.toUpperCase()===key?0:()=>{}});
+ const hud={textContent:'',hidden:false},status={textContent:'',classList:{add:()=>{},remove:()=>{}}},canvas={getContext:()=>gl,getBoundingClientRect:()=>({width:320,height:210}),addEventListener:()=>{},focus:()=>{}};
+ const document={querySelector:(q:string)=>q==='canvas'?canvas:q==='[data-status]'?status:q==='[data-hud]'?hud:null,querySelectorAll:()=>[],addEventListener:(key:string,fn:(event:unknown)=>void)=>events[key]=fn};
+ new Script(scriptOf(p.code)).runInContext(createContext({document,window:{addEventListener:()=>{}},parent:{postMessage:()=>{}},requestAnimationFrame:(callback:(time:number)=>void)=>callbacks.push(callback),structuredClone,devicePixelRatio:1,Float32Array,Set,Math}));
+ let time=0;const frame=()=>{const cb=callbacks.shift();assert.ok(cb);time+=16;cb(time);};
+ assert.match(status.textContent,/simbólico, no predicción/);
+ frame();events.keydown({key:'w',preventDefault:()=>{}});const seen=new Set<string>();
+ for(let i=0;i<600;i++){frame();if(hud.textContent.includes('Pasado simbólico'))seen.add('pasado');if(hud.textContent.includes('Presente simbólico'))seen.add('presente');if(hud.textContent.includes('Futuro posible'))seen.add('futuro');}
+ assert.deepEqual([...seen],['pasado','presente','futuro']);
+ assert.match(hud.textContent,/Completado · 8\/8/);
+ events.keydown({key:'r',preventDefault:()=>{}});frame();frame();assert.match(hud.textContent,/Pasado simbólico · 0 \/ 8/);
+});
 test('glTF buffers, accessor bounds and material references are valid for every scene',()=>{
  for(const prompt of ['Una esfera oro','Arquitectura blanca','Un bosque verde','Una sala neón','Un juego de conducción']){
   const g=sceneToGltf(buildScene(parseBrief(prompt,prompt.includes('juego')?'game':'3d',19)));assert.equal(g.asset.version,'2.0');const bytes=Buffer.from(g.buffers[0].uri.split(',')[1],'base64');assert.equal(bytes.length,g.buffers[0].byteLength);

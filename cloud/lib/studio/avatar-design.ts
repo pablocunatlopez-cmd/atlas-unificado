@@ -84,7 +84,7 @@ export function avatarToGltf(design:AvatarDesign){
   parameters:parsed.parameters,
   identity:{name:LIA_IDENTITY.name,system:LIA_IDENTITY.system,
    vertices:LIA_IDENTITY.vertices.map(({id,component,domain,meaning})=>({id,component,domain,meaning})),
-   spiral:'Marco conceptual de comprensión: las ramas nacen tangencialmente y los intervalos entre sucesos representan el tiempo en el modelo.'},
+   spiral:'Marco conceptual de comprensión: el tiempo es la tangente local de la espiral; sus ramas nacen tangencialmente y los intervalos entre sucesos representan el tiempo en el modelo.'},
   note:'Prototipo visual de cajas en metros; no es CAD ni una pieza validada para impresión.',
  }};
 }
