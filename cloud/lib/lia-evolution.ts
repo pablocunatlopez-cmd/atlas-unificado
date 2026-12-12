@@ -28,7 +28,7 @@ export const LIA_EVOLUTION_CAPABILITIES:EvolutionCapability[]=[
  {id:'house',title:'Casa 3D',status:'implemented',detail:'Diez salas, 24 habitantes y telemetría reciente. Es un entorno simbólico y de prueba, no un cuerpo físico.'},
  {id:'memory',title:'Memoria',status:'partial',detail:'Memoria personal con ámbitos cerrados y observaciones autónomas acotadas. No es memoria autobiográfica ni aprendizaje de pesos.'},
  {id:'workshop',title:'Diseño 3D',status:'partial',detail:'Genera y exporta geometría glTF y HTML. También exporta STL en milímetros con un informe topológico, pero no una certificación de fabricación.'},
- {id:'avatar-sketch',title:'Boceto del avatar',status:'partial',detail:'El taller permite ajustar un dibujo frontal 2D y descargar o abrir sus medidas en JSON versionado local. No genera un modelo CAD, 3D ni STL.'},
+ {id:'avatar-sketch',title:'Boceto del avatar',status:'partial',detail:'El taller permite ajustar un dibujo frontal 2D, guardar sus medidas en JSON local y exportar un glTF de cajas 3D separadas. No genera CAD, articulaciones ni STL del avatar.'},
  {id:'stl',title:'Validación STL',status:'partial',detail:'Exporta ASCII STL en milímetros y revisa cierre topológico, triángulos degenerados, grosor local, solapamientos y cuerpos separados. No valida materiales, resistencia ni un laminador.'},
  {id:'music',title:'Música estéreo',status:'partial',detail:'Secuenciador Web Audio de cuatro pistas, piano sintetizado y exportación WAV estéreo. No hay audio espacial 3D.'},
  {id:'music-spatial',title:'Música 3D / espacial',status:'research',detail:'Requiere posiciones, mezcla espacial, escucha y exportación verificables. No está implementada.'},

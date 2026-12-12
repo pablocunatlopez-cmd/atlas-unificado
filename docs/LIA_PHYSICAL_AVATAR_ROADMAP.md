@@ -9,7 +9,7 @@ El proyecto ya tiene una casa 3D, un taller procedural y exportación glTF/STL. 
 - `cloud/lib/studio/scene.ts` construye escenas con cajas y esferas; el plan acepta como máximo 40 objetos. El código señala que no modela personajes orgánicos a partir de texto.
 - `cloud/lib/studio/stl.ts` convierte esas primitivas en una malla STL en milímetros. Comprueba cierre topológico básico, triángulos degenerados, una estimación de grosor y solapamientos por cajas envolventes. No hace uniones booleanas ni valida resistencia, tolerancias, soportes, material, laminador o impresora.
 - `cloud/app/atlas-studio.tsx` descarga los archivos al navegador. No envía trabajos a una impresora ni genera G-code.
-- El taller incluye un **boceto 2D paramétrico experimental**: ajusta cuatro medidas, valida proporciones y permite descargar y abrir un JSON versionado en el dispositivo. No es un modelo 3D, CAD ni STL; la profundidad se guarda pero no aparece en la vista frontal.
+- El taller incluye un **boceto paramétrico experimental**: ajusta cuatro medidas, valida proporciones y permite descargar y abrir un JSON versionado en el dispositivo. También exporta un glTF con seis cajas 3D nombradas en metros, sin suelo, con la profundidad elegida. La vista frontal es redondeada y esquemática; las cajas exportadas son rectas. No hay uniones, articulaciones, CAD ni STL del avatar.
 - La casa y sus habitantes son una representación simbólica. No hay un avatar corporal articulado, un gemelo digital validado, sensores, actuadores ni una conexión de fabricación.
 
 La prioridad recomendada es crear primero un avatar digital paramétrico y estático, con límites y pruebas explícitas. Después se pueden fabricar piezas de prueba sin movimiento. La articulación, la electrónica y cualquier acción física deben ser etapas posteriores, independientes y sujetas a revisión humana. La impresora siempre debe requerir una decisión humana explícita por trabajo.
@@ -31,8 +31,8 @@ No se deben inferir medidas corporales, escanear personas ni conservar imágenes
 
 | Área | Estado actual | Trabajo necesario |
 | --- | --- | --- |
-| Identidad visual | La casa ofrece espacios y habitantes simbólicos; el taller permite explorar un boceto frontal 2D con proporciones configurables. | Definir un avatar 3D propio de Lía, piezas, variantes y límites de representación. |
-| Diseño | El boceto usa medidas tipadas y un JSON versionado; el motor 3D usa primitivas de escena y no es un modelo CAD paramétrico. | Extender los parámetros a geometría 3D, relaciones, piezas identificables y revisiones reproducibles. |
+| Identidad visual | La casa ofrece espacios simbólicos; el taller tiene un boceto frontal y un prototipo 3D de cajas. | Desarrollar una forma propia de Lía, piezas, variantes y límites de representación. |
+| Diseño | El boceto usa medidas tipadas, JSON versionado y exporta cajas 3D nombradas; no es un modelo CAD paramétrico. | Añadir relaciones de ensamblaje, geometría más expresiva y revisiones reproducibles. |
 | Geometría | STL de escena y comprobaciones orientativas. | Añadir sólidos CAD o mallas unidas, tolerancias, encajes, orientación, espesor de pared por regiones y tamaño máximo. |
 | Fabricación | Exportación descargable, sin laminador ni impresora conectados. | Elegir un formato de intercambio y un laminador compatible; validar el perfil y mostrar soportes, orientación, tiempo y material antes de imprimir. |
 | Seguridad física | No hay actuadores ni control de máquina. | Antes de incorporar movimiento, analizar estabilidad, puntos de pellizco, temperatura, electricidad, cables, cargas, accesibilidad y parada física. |
@@ -111,7 +111,7 @@ La crítica experimental y la refutación deben reutilizar las funciones actuale
 
 ## Trabajo recomendado en el repositorio
 
-1. Partir del formato versionado del boceto 2D y sus pruebas; definir un formato de geometría 3D paramétrica antes de cambiar el generador visual. No confundir ambos formatos.
+1. Partir del formato versionado de medidas y sus pruebas; ampliar el diseño a geometría 3D editable y relaciones entre piezas. El glTF es un resultado visual, no un archivo CAD.
 2. Separar explícitamente «escena 3D», «avatar digital» y «pieza preparada para fabricación» en la interfaz y los tipos.
 3. Extender el informe del taller para listar límites no comprobados; no mostrar un sello de “imprimible” basado solo en cierre de malla.
 4. Añadir fixtures de geometría y pruebas de regresión para cotas, transformaciones, unidades y piezas múltiples.
@@ -122,4 +122,4 @@ No hace falta añadir más habitantes para empezar. El siguiente avance de mayor
 
 ## Herramientas e interoperabilidad
 
-Se deben elegir por la capacidad que aportan y verificar licencias, formatos, soporte y requisitos reales de cada integración. El taller y la casa usan actualmente gráficos web; mencionar OpenGL o Vulkan no los convierte en motores instalados ni habilita una impresora. Blender puede servir para revisar y editar externamente los glTF de escena que Atlas ya exporta, pero el JSON del boceto no es un archivo Blender ni contiene geometría 3D. Una futura integración CAD o de laminado necesita una interfaz definida, pruebas y revisión de seguridad; no requiere conceder acceso automático a la máquina.
+Se deben elegir por la capacidad que aportan y verificar licencias, formatos, soporte y requisitos reales de cada integración. El taller y la casa usan actualmente gráficos web; mencionar OpenGL o Vulkan no los convierte en motores instalados ni habilita una impresora. El prototipo se exporta como glTF estándar para abrirlo en herramientas compatibles, como Blender; no se ha verificado su importación en Blender. El JSON contiene medidas, no geometría 3D. Una futura integración CAD o de laminado necesita una interfaz definida, pruebas y revisión de seguridad; no requiere conceder acceso automático a la máquina.

@@ -1,7 +1,7 @@
 'use client';
 
 import {useState,type ChangeEvent} from 'react';
-import {avatarSketch,DEFAULT_AVATAR_DESIGN,parseAvatarDesign,type AvatarDesign,type AvatarParameters} from '@/lib/studio/avatar-design';
+import {avatarSketch,avatarToGltf,DEFAULT_AVATAR_DESIGN,parseAvatarDesign,type AvatarDesign,type AvatarParameters} from '@/lib/studio/avatar-design';
 import styles from './avatar-sketch.module.css';
 
 const fields:{key:keyof AvatarParameters;label:string;min:number;max:number}[]=[
@@ -25,11 +25,14 @@ export default function AvatarSketch(){
   design=parseAvatarDesign({...DEFAULT_AVATAR_DESIGN,parameters:values});
  }catch(error){problem=error instanceof Error?error.message:'Diseño no válido.';}
  const sketch=design?avatarSketch(design):null;
- function download(){
+ function download(kind:'json'|'gltf'){
   if(!design)return;
-  const url=URL.createObjectURL(new Blob([JSON.stringify(design,null,2)+'\n'],{type:'application/json'}));
-  const link=document.createElement('a');link.href=url;link.download='lia-avatar-v1.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-  setMessage('Diseño descargado. Guarda el archivo para retomarlo.');
+  try{
+   const data=kind==='json'?design:avatarToGltf(design);
+   const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)+'\n'],{type:kind==='json'?'application/json':'model/gltf+json'}));
+   const link=document.createElement('a');link.href=url;link.download=kind==='json'?'lia-avatar-v1.json':'lia-avatar.gltf';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+   setMessage(kind==='json'?'Diseño descargado. Guarda el archivo para retomarlo.':'Prototipo glTF descargado. No está validado para fabricación.');
+  }catch(error){setMessage(error instanceof Error?error.message:'No se pudo exportar el diseño.');}
  }
  async function open(event:ChangeEvent<HTMLInputElement>){
   const file=event.target.files?.[0];event.target.value='';
@@ -42,7 +45,7 @@ export default function AvatarSketch(){
  }
  return <section className={styles.card} aria-labelledby="avatar-sketch-title">
   <div><span className={styles.kicker}>LÍA · EXPERIMENTO LOCAL</span><h2 id="avatar-sketch-title">Boceto paramétrico</h2>
-   <p>Explora proporciones y guarda un diseño versionado. Es un dibujo 2D, no una pieza CAD ni un modelo para imprimir.</p></div>
+   <p>Explora proporciones y exporta un prototipo 3D de cajas. El dibujo frontal es esquemático y redondeado; el glTF usa cajas rectas. No es CAD ni una pieza para imprimir.</p></div>
   <div className={styles.workspace}>
    <div className={styles.preview}>
     {sketch?<svg viewBox={sketch.viewBox} role="img" aria-label="Boceto frontal esquemático del avatar de Lía">
@@ -54,12 +57,12 @@ export default function AvatarSketch(){
    </div>
    <div className={styles.controls}>
     {fields.map(({key,label,min,max})=><label key={key}>{label} <small>(mm)</small><input type="number" min={min} max={max} step="1" value={draft[key]} onChange={event=>{setDraft(previous=>({...previous,[key]:event.target.value}));setMessage('');}}/></label>)}
-    <p>La profundidad se conserva en el diseño; no aparece en esta vista frontal.</p>
+    <p>La profundidad se aplica al glTF exportado; aquí se muestra la vista frontal.</p>
    </div>
   </div>
   {problem&&<p className={styles.error} role="alert">{problem}</p>}
-  <div className={styles.actions}><button type="button" onClick={download} disabled={!design}>Descargar diseño JSON</button><label className={styles.upload}>Abrir diseño JSON<input type="file" accept=".json,application/json" onChange={open}/></label></div>
+  <div className={styles.actions}><button type="button" onClick={()=>download('json')} disabled={!design}>Descargar diseño JSON</button><button type="button" onClick={()=>download('gltf')} disabled={!design}>Exportar prototipo glTF</button><label className={styles.upload}>Abrir diseño JSON<input type="file" accept=".json,application/json" onChange={open}/></label></div>
   {message&&<p role="status">{message}</p>}
-  <p className={styles.note}>No genera STL ni conecta impresoras. No se guarda automáticamente: descarga una copia antes de cerrar o abrir otro diseño.</p>
+  <p className={styles.note}>El glTF contiene piezas separadas sin articulaciones ni uniones; no genera STL ni conecta impresoras. El diseño no se guarda automáticamente: descarga el JSON antes de cerrar o abrir otro diseño.</p>
  </section>;
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {avatarSketch,DEFAULT_AVATAR_DESIGN,parseAvatarDesign} from '../lib/studio/avatar-design.ts';
+import {avatarSketch,avatarToGltf,DEFAULT_AVATAR_DESIGN,parseAvatarDesign} from '../lib/studio/avatar-design.ts';
 
 test('avatar design survives a JSON round trip and reproduces the same sketch',()=>{
  const original=parseAvatarDesign(DEFAULT_AVATAR_DESIGN);
@@ -29,4 +29,20 @@ test('valid extreme proportions produce finite positive sketch parts',()=>{
   assert.ok(Object.values(part).every(Number.isFinite));
   assert.ok(part.width>0&&part.height>0);
  }
+});
+
+test('the exported glTF has named components, metre dimensions and no scene floor',()=>{
+ const design=parseAvatarDesign(DEFAULT_AVATAR_DESIGN),gltf=avatarToGltf(design);
+ assert.deepEqual(gltf.nodes.map(node=>node.name),['Cabeza','Torso','Brazo izquierdo','Brazo derecho','Pierna izquierda','Pierna derecha']);
+ assert.equal(gltf.scenes[0].nodes.length,6);
+ assert.equal(gltf.asset.version,'2.0');
+ assert.equal(Buffer.from(gltf.buffers[0].uri.split(',')[1],'base64').length,gltf.buffers[0].byteLength);
+ const yMin=Math.min(...gltf.nodes.map(node=>node.translation[1]-node.scale[1]));
+ const yMax=Math.max(...gltf.nodes.map(node=>node.translation[1]+node.scale[1]));
+ assert.ok(Math.abs(yMin)<1e-12);
+ assert.ok(Math.abs(yMax-design.parameters.heightMm/1000)<1e-12);
+ for(const node of gltf.nodes)assert.ok(Math.abs(node.scale[2]*2-design.parameters.depthMm/1000)<1e-12);
+ assert.deepEqual(gltf.extras.parameters,design.parameters);
+ const deeper=avatarToGltf({...design,parameters:{...design.parameters,depthMm:80}});
+ assert.ok(deeper.nodes.every(node=>Math.abs(node.scale[2]*2-.08)<1e-12));
 });

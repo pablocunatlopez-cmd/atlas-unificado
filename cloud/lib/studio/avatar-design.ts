@@ -1,4 +1,6 @@
 import {z} from 'zod';
+import {sceneToGltf} from './gltf.ts';
+import {buildScene,parseBrief,type SceneObject} from './scene.ts';
 
 const parametersSchema=z.object({
  heightMm:z.number().finite().min(100).max(500),
@@ -50,4 +52,35 @@ export function avatarSketch(design:AvatarDesign){
    {x:torso*.35-legWidth,y:legTop,width:legWidth,height:h-legTop},
   ],
  };
+}
+
+export function avatarToGltf(design:AvatarDesign){
+ const parsed=parseAvatarDesign(design),sketch=avatarSketch(parsed);
+ const parts=[
+  {name:'Cabeza',rect:sketch.head,material:0},
+  {name:'Torso',rect:sketch.torso,material:1},
+  {name:'Brazo izquierdo',rect:sketch.arms[0],material:2},
+  {name:'Brazo derecho',rect:sketch.arms[1],material:2},
+  {name:'Pierna izquierda',rect:sketch.legs[0],material:2},
+  {name:'Pierna derecha',rect:sketch.legs[1],material:2},
+ ];
+ const h=parsed.parameters.heightMm,depth=parsed.parameters.depthMm;
+ const objects:SceneObject[]=parts.map(({rect,material})=>({
+  type:'box',position:[(rect.x+rect.width/2)/1000,(h-rect.y-rect.height/2)/1000,0],
+  size:[rect.width/2000,rect.height/2000,depth/2000],material,yaw:0,
+ }));
+ const scene=buildScene(parseBrief('Avatar Lía','3d',0));
+ scene.objects=objects;
+ scene.materials=[
+  {color:[.82,.64,.45],roughness:.7,metalness:0,emission:0},
+  {color:[.30,.55,.44],roughness:.7,metalness:0,emission:0},
+  {color:[.48,.68,.59],roughness:.7,metalness:0,emission:0},
+ ];
+ const gltf=sceneToGltf(scene,{includeFloor:false});
+ gltf.nodes.forEach((node,index)=>{node.name=parts[index].name;});
+ return {...gltf,extras:{
+  format:'atlas-lia-avatar',version:parsed.version,sourceUnits:parsed.units,
+  parameters:parsed.parameters,
+  note:'Prototipo visual de cajas en metros; no es CAD ni una pieza validada para impresión.',
+ }};
 }
