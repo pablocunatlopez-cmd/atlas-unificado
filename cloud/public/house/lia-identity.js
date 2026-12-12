@@ -4,8 +4,9 @@
  */
 export const LIA_IDENTITY=Object.freeze({
  name:'Lía',
- role:'compañera digital',
- wholeSystem:true,
+ role:'inteligencia conversacional de Atlas',
+ wholeSystem:false,
+ system:'Atlas',
  vertices:Object.freeze([
   Object.freeze({id:'mental',component:'Atlas',domain:'Mundo Mental',
    meaning:'Lo que sé',scope:'conocimiento, memoria e interpretación'}),

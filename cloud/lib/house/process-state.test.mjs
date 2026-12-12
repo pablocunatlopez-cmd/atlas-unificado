@@ -45,7 +45,7 @@ test('fresh running state drives work, stale or absent telemetry becomes waiting
  assert.match(missing.label,/Sin telemetría/);
  const poses=Array.from({length:10},(_,i)=>processMotion(stale,i/2));
  assert.ok(poses.every(pose=>pose.travel===0&&pose.limb===0&&pose.bob===0));
- assert.ok(Array.from({length:10},(_,i)=>processMotion({...processForRoom(data,'mind'),phase:'connect'},i/2)).some(pose=>Math.abs(pose.travel)>.1));
+ assert.ok(Array.from({length:10},(_,i)=>processMotion({...processForRoom(data,'mind',{ageMs:1000}),phase:'connect'},i/2)).some(pose=>Math.abs(pose.travel)>.1));
 });
 
 test('telemetryFreshness classifies disconnected, invalid and stale signals',()=>{
@@ -65,6 +65,7 @@ test('future, malformed or missing timestamps have no valid age and cannot keep 
  for(const at of ['2026-11-01T12:00:01Z','not-a-date',null,undefined])assert.equal(telemetryAge(at,{now}),null);
  assert.equal(measuredChanges({at:'2026-11-01T12:00:01Z',processes:[{id:'experience',counters:{accepted:2}}]},{now}),null);
  assert.equal(measuredChanges({at:'2026-11-01T12:00:00Z',processes:[{id:'experience',counters:{accepted:2}}]},{now:now+76000}),null);
+ assert.deepEqual(telemetryFreshness({at:'2026-11-01T12:00:00Z'},{ageMs:-1}),{fresh:false,reason:'invalid_time',ageMs:null});
 });
 
 test('missing, future or offline evidence cannot authorize work, and phases produce distinct verified poses',()=>{

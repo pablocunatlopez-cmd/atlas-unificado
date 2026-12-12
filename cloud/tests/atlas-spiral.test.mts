@@ -28,6 +28,6 @@ test('new method evaluation adds evidence once; repeated checks keep the earlier
 });
 test('historical Q continuity is preserved as a dated snapshot, separate from C',async()=>{
  const continuity=JSON.parse(readFileSync(new URL('../data/continuity.json',import.meta.url),'utf8'));
- assert.equal(continuity.lastCompleted,593);assert.equal(continuity.openQuestion,594);assert.equal(continuity.target,1000);assert.equal(continuity.lastRecoveredAt,'2026-10-17');assert.match(continuity.conversationUrl,/6acc3757-6920-83ed-948e-7ea0a7c08722$/);
+ assert.equal(continuity.lastCompleted,593);assert.equal(continuity.openQuestion,594);assert.equal(continuity.target,1000);assert.equal(continuity.lastRecoveredAt,'2026-10-17');assert.equal(continuity.conversationUrl,'#origen');
  const first=await runLearningCycle(initialLearning(),[doc]);assert.equal(first.cycle?.number,1);assert.match(first.learning.negativeMemory.join(' '),/no modifica.*Q/);
 });

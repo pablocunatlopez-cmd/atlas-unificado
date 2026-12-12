@@ -6,7 +6,7 @@ test('recursive inner-world UI shares one state and bounds nesting',()=>{
  assert.match(source,/liaPerspectiveLevels\(perspective\)/);
  assert.match(source,/dispatch\(\{type:'enter'\}\)/);
  assert.match(source,/dispatch\(\{type:'exit'\}\)/);
- assert.match(source,/useState\(initialLiaPerspective\)/);
+ assert.match(source,/useState(?:<[^>]+>)?\(initialLiaPerspective\)/);
  assert.match(source,/VERTICES\[focus\]/);
  assert.doesNotMatch(source,/new Worker\(|setInterval\(/);
 });

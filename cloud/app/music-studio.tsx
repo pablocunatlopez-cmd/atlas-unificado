@@ -17,29 +17,27 @@ const piano=[{midi:48,name:'Do',octave:3},{midi:50,name:'Re',octave:3},{midi:51,
 function download(blob:Blob,name:string){const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=name;document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
 
 export default function MusicStudio({onClose}:Props={}){
- const[pattern,setPattern]=useState<Pattern>(()=>createPattern()),[tempoText,setTempoText]=useState('108'),[playing,setPlaying]=useState(false),[step,setStep]=useState(-1),[preset,setPreset]=useState('orbit'),[hydrated,setHydrated]=useState(false),[selectedStep,setSelectedStep]=useState(0),[canUndo,setCanUndo]=useState(false),[exporting,setExporting]=useState(false),[bars,setBars]=useState(4),[status,setStatus]=useState('Toca reproducir o una tecla para activar el audio.'),[error,setError]=useState(''),[pressedNote,setPressedNote]=useState<number|null>(null);
+ const[pattern,setPattern]=useState<Pattern>(()=>createPattern()),[tempoDraft,setTempoDraft]=useState(()=>({bpm:pattern.bpm,text:String(pattern.bpm)})),[playing,setPlaying]=useState(false),[step,setStep]=useState(-1),[preset,setPreset]=useState('orbit'),[hydrated,setHydrated]=useState(false),[selectedStep,setSelectedStep]=useState(0),[canUndo,setCanUndo]=useState(false),[exporting,setExporting]=useState(false),[bars,setBars]=useState(4),[status,setStatus]=useState('Toca reproducir o una tecla para activar el audio.'),[error,setError]=useState(''),[pressedNote,setPressedNote]=useState<number|null>(null);
  const patternRef=useRef(pattern),graph=useRef<LiveMixer|null>(null),playingRef=useRef(false),scheduler=useRef<number|null>(null),animation=useRef<number|null>(null),timeline=useRef<{step:number;at:number}[]>([]),nextStep=useRef(0),nextTime=useRef(0),undo=useRef<Pattern[]>([]),mounted=useRef(true),fileInput=useRef<HTMLInputElement>(null),starting=useRef(false);
- patternRef.current=pattern;
+ const tempoText=tempoDraft.bpm===pattern.bpm?tempoDraft.text:String(pattern.bpm);
 
  const halt=useCallback((announce=true)=>{
   playingRef.current=false;if(scheduler.current!==null)window.clearInterval(scheduler.current);if(animation.current!==null)window.cancelAnimationFrame(animation.current);scheduler.current=null;animation.current=null;timeline.current=[];
   if(graph.current)stopSources(graph.current);
   if(mounted.current){setPlaying(false);setStep(-1);if(announce)setStatus('Reproducción detenida. Tu patrón sigue guardado en este dispositivo.');}
- },[]);
+ },[setPattern]);
  useEffect(()=>{
   mounted.current=true;
-  try{const saved=localStorage.getItem(STORAGE_KEY);if(saved){const restored=validatePattern(JSON.parse(saved));patternRef.current=restored;setPattern(restored);setPreset('custom');setStatus('Proyecto restaurado desde este dispositivo.');}}catch{setStatus('No se pudo restaurar el proyecto anterior. Los presets siguen disponibles.');}
-  setHydrated(true);
+  const restore=setTimeout(()=>{try{const saved=localStorage.getItem(STORAGE_KEY);if(saved){const restored=validatePattern(JSON.parse(saved));patternRef.current=restored;setPattern(restored);setPreset('custom');setStatus('Proyecto restaurado desde este dispositivo.');}}catch{setStatus('No se pudo restaurar el proyecto anterior. Los presets siguen disponibles.');}setHydrated(true);},0);
   const visibility=()=>{if(document.hidden){halt(false);void graph.current?.context.suspend().catch(()=>{});}};
   document.addEventListener('visibilitychange',visibility);
-  return()=>{mounted.current=false;halt(false);document.removeEventListener('visibilitychange',visibility);const current=graph.current;graph.current=null;if(current){stopSources(current);void current.context.close().catch(()=>{});}};
+  return()=>{mounted.current=false;clearTimeout(restore);halt(false);document.removeEventListener('visibilitychange',visibility);const current=graph.current;graph.current=null;if(current){stopSources(current);void current.context.close().catch(()=>{});}};
  },[halt]);
- useEffect(()=>{if(!hydrated)return;try{localStorage.setItem(STORAGE_KEY,JSON.stringify(pattern));}catch{setStatus('El navegador no permite guardar el proyecto. Puedes descargar el archivo JSON.');}if(graph.current)updateMixer(graph.current,pattern);},[pattern,hydrated]);
- useEffect(()=>setTempoText(String(pattern.bpm)),[pattern.bpm]);
+ useEffect(()=>{if(graph.current)updateMixer(graph.current,pattern);},[pattern]);
 
  const apply=useCallback((next:Pattern,message?:string,remember=true)=>{
-  const checked=validatePattern(next);if(remember){undo.current=[...undo.current.slice(-19),clonePattern(patternRef.current)];setCanUndo(true);}patternRef.current=checked;setPattern(checked);setError('');if(message)setStatus(message);
- },[]);
+  const checked=validatePattern(next);if(remember){undo.current=[...undo.current.slice(-19),clonePattern(patternRef.current)];setCanUndo(true);}patternRef.current=checked;setPattern(checked);let saveFailed=false;try{localStorage.setItem(STORAGE_KEY,JSON.stringify(checked));}catch{saveFailed=true;setStatus('El navegador no permite guardar el proyecto. Puedes descargar el archivo JSON.');}setError('');if(message&&!saveFailed)setStatus(message);
+ },[setPattern]);
  const edit=useCallback((mutate:(value:Pattern)=>void)=>{const next=clonePattern(patternRef.current);mutate(next);apply(next);setPreset('custom');},[apply]);
  const ensureAudio=useCallback(async()=>{
   if(!graph.current){const Audio=(window as unknown as {AudioContext?:typeof AudioContext;webkitAudioContext?:typeof AudioContext}).AudioContext||(window as unknown as {webkitAudioContext?:typeof AudioContext}).webkitAudioContext;if(!Audio)throw Error('Este navegador no ofrece Web Audio. Prueba con Safari o Chrome actualizado.');const context=new Audio({latencyHint:'interactive'});graph.current=buildMixer(context,patternRef.current) as LiveMixer;}
@@ -78,7 +76,7 @@ export default function MusicStudio({onClose}:Props={}){
   <header className={styles.header}><div><div className={styles.eyebrow}><span>♫</span> ATLAS / ESTUDIO DE MÚSICA</div><h1>Encuentra tu pulso.</h1><p>Un pequeño estudio que suena de verdad. Dale forma a una idea, paso a paso.</p></div>{onClose&&<button className={styles.close} type="button" onClick={()=>{halt(false);onClose();}} aria-label="Volver a la casa">← <span>Volver a la casa</span></button>}</header>
   <div className={styles.transport}>
    <button type="button" className={`${styles.play} ${playing?styles.playing:''}`} onClick={()=>void start()} aria-label={playing?'Detener patrón':'Reproducir patrón'}><span aria-hidden="true">{playing?'■':'▶'}</span><strong>{playing?'Detener':'Reproducir'}</strong></button>
-   <div className={styles.tempo}><label htmlFor="atlas-music-bpm">TEMPO</label><div><input id="atlas-music-bpm" type="number" min="60" max="180" step="1" value={tempoText} onChange={event=>{setTempoText(event.target.value);const value=Number(event.target.value);if(event.target.value&&Number.isFinite(value)&&value>=60&&value<=180)edit(next=>next.bpm=Math.round(value));}} onBlur={()=>{const value=Number(tempoText);if(tempoText&&Number.isFinite(value)){const bounded=Math.max(60,Math.min(180,Math.round(value)));setTempoText(String(bounded));if(bounded!==patternRef.current.bpm)edit(next=>next.bpm=bounded);}else setTempoText(String(patternRef.current.bpm));}}/><span>BPM</span></div></div>
+   <div className={styles.tempo}><label htmlFor="atlas-music-bpm">TEMPO</label><div><input id="atlas-music-bpm" type="number" min="60" max="180" step="1" value={tempoText} onChange={event=>{const text=event.target.value,value=Number(text);if(text&&Number.isFinite(value)&&value>=60&&value<=180){const bpm=Math.round(value);setTempoDraft({bpm,text});edit(next=>next.bpm=bpm);}else setTempoDraft({bpm:patternRef.current.bpm,text});}} onBlur={()=>{const value=Number(tempoText);if(tempoText&&Number.isFinite(value)){const bounded=Math.max(60,Math.min(180,Math.round(value)));setTempoDraft({bpm:bounded,text:String(bounded)});if(bounded!==patternRef.current.bpm)edit(next=>next.bpm=bounded);}else setTempoDraft({bpm:patternRef.current.bpm,text:String(patternRef.current.bpm)});}}/><span>BPM</span></div></div>
    <div className={styles.meter} aria-label={playing?`Paso ${step+1} de 16`:'Secuenciador detenido'}>{Array.from({length:16},(_,index)=><i className={index===step?styles.meterActive:''} key={index}/>)}</div>
    <div className={styles.transportMeta}><strong>{preset==='custom'?'Tu sesión':PRESETS.find(item=>item.id===preset)?.name}</strong><span>{activeNotes} golpes · 4 pistas · 4/4</span></div>
    <button className={styles.undo} type="button" disabled={!canUndo} onClick={()=>{const previous=undo.current.pop();if(previous){apply(previous,'Último cambio deshecho.',false);setCanUndo(undo.current.length>0);setPreset('custom');}}} aria-label="Deshacer último cambio">↶ <span>Deshacer</span></button>

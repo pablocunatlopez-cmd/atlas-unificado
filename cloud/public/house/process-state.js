@@ -54,12 +54,12 @@ export function telemetryAge(at,{now=Date.now()}={}){
 export function telemetryFreshness(value,{ageMs,now=Date.now(),maxAgeMs=TELEMETRY_FRESH_MS}={}){
  const age=Number.isFinite(ageMs)?ageMs:telemetryAge(value?.at,{now});
  if(value?.connected===false)return {fresh:false,reason:'disconnected',ageMs:age};
- if(age===null)return {fresh:false,reason:'invalid_time',ageMs:null};
+ if(age===null||age<0)return {fresh:false,reason:'invalid_time',ageMs:null};
  if(age>maxAgeMs)return {fresh:false,reason:'stale',ageMs:age};
  return {fresh:true,reason:'fresh',ageMs:age};
 }
 const priorities={running:5,failed:4,waiting:3,passed:2,idle:1};
-export function processForRoom(value,room,{ageMs=0}={}){
+export function processForRoom(value,room,{ageMs}={}){
  const process=value.processes.filter(item=>item.room===room).sort((a,b)=>priorities[b.state]-priorities[a.state])[0];
  if(!process)return {id:room,room,state:'waiting',label:'Sin telemetría',workVerified:false,reason:'no_process',displayState:REASON_LABELS.no_process};
  const freshness=telemetryFreshness(value,{ageMs});

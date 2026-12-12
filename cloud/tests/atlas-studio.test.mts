@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {Script,createContext} from 'node:vm';
 import {parseBrief,buildScene,creativeRequest} from '../lib/studio/scene.ts';
 import {generateProject} from '../lib/studio/generator.ts';
+import {validateCreativePlan} from '../lib/creative/plan.mjs';
 import {sceneToGltf,boxGeometry,sphereGeometry} from '../lib/studio/gltf.ts';
 import {DatabaseSync} from 'node:sqlite';
 import {STUDIO_SQL} from '../lib/studio/storage-sql.ts';
@@ -27,6 +28,29 @@ test('prompt text cannot create extra script tags or inject code',()=>{
 });
 test('games contain reachable objectives, player controls and bounded geometry',()=>{
  for(const text of ['Un juego de conducción','Un juego de exploración']){const scene=buildScene(parseBrief(text,'game',17));assert.equal(scene.objects.filter(o=>o.tag==='goal').length,8);assert.ok(scene.objects.length<=40);assert.ok(scene.objects.every(o=>o.material<scene.materials.length&&o.position.every(Number.isFinite)));}
+});
+test('neighborhood game provides a complete clear exploration route',()=>{
+ const prompt='Un videojuego de exploración en un barrio pequeño';
+ const brief=parseBrief(prompt,'game',17),scene=buildScene(brief);
+ assert.equal(brief.variant,'neighborhood');
+ assert.equal(scene.objects.filter(o=>o.tag==='goal').length,8);
+ assert.ok(scene.objects.length<=32,'leave room for eight validated plan objects');
+ for(const goal of scene.objects.filter(o=>o.tag==='goal'))for(const obstacle of scene.objects.filter(o=>o.tag==='obstacle')){
+  const radius=(obstacle.type==='sphere'?obstacle.size[0]:Math.max(obstacle.size[0],obstacle.size[2]))+.38;
+  assert.ok(Math.hypot(goal.position[0]-obstacle.position[0],goal.position[2]-obstacle.position[2])>radius+1.2);
+ }
+ const objects=Array.from({length:8},(_,i)=>({type:'box',position:[5,1,4-i*3],size:[1,1,1],material:1,yaw:0}));
+ const plan=validateCreativePlan({title:'Barrio',variant:'neighborhood',lighting:'day',palette:'Blanco',objects},'game');
+ const p=generateProject(prompt,'game',{plan});
+ const callbacks:((time:number)=>void)[]=[],events:Record<string,(event:unknown)=>void>={};
+ const gl=new Proxy({createShader:()=>({}),createProgram:()=>({}),getShaderParameter:()=>true,getProgramParameter:()=>true,getUniformLocation:()=>0}, {get:(object,key)=>key in object?Reflect.get(object,key):typeof key==='string'&&key.toUpperCase()===key?0:()=>{}});
+ const hud={textContent:'',hidden:false},status={textContent:'',classList:{add:()=>{},remove:()=>{}}},canvas={getContext:()=>gl,getBoundingClientRect:()=>({width:320,height:210}),addEventListener:()=>{},focus:()=>{}};
+ const parent={postMessage:()=>{}},window={addEventListener:()=>{}},document={querySelector:(q:string)=>q==='canvas'?canvas:q==='[data-status]'?status:q==='[data-hud]'?hud:null,querySelectorAll:()=>[],addEventListener:(key:string,fn:(event:unknown)=>void)=>events[key]=fn};
+ new Script(scriptOf(p.code)).runInContext(createContext({document,window,parent,requestAnimationFrame:(callback:(time:number)=>void)=>callbacks.push(callback),structuredClone,devicePixelRatio:1,Float32Array,Set,Math}));
+ let time=0;const frame=()=>{const cb=callbacks.shift();assert.ok(cb);time+=16;cb(time);};
+ frame();events.keydown({key:'w',preventDefault:()=>{}});for(let i=0;i<600;i++)frame();
+ assert.match(hud.textContent,/Completado · 8\/8/);
+ events.keydown({key:'r',preventDefault:()=>{}});frame();frame();assert.match(hud.textContent,/0 \/ 8/);
 });
 test('glTF buffers, accessor bounds and material references are valid for every scene',()=>{
  for(const prompt of ['Una esfera oro','Arquitectura blanca','Un bosque verde','Una sala neón','Un juego de conducción']){

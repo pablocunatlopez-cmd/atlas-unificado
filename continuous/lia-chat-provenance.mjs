@@ -27,3 +27,19 @@ export function classifyLiaChatSources({sources=[],webRead=false,webSourceUrls=[
   unknownVertex:'event',unknownComponent:'Constelación',
   absenceOfEvidenceIsNotFalsity:true,truthVerified:false});
 }
+
+// Only the bounded classification, never source text, URLs or private scope,
+// may cross the shared-session bridge.
+export function sanitizeSharedLiaProvenance(value){
+ if(!value||typeof value!=='object'||value.identity!==LIA_IDENTITY.name||
+  value.unknownVertex!=='event'||value.unknownComponent!=='Constelación'||
+  value.absenceOfEvidenceIsNotFalsity!==true||value.truthVerified!==false||
+  !Array.isArray(value.items)||value.items.length>16)throw Error('Procedencia compartida inválida.');
+ const items=value.items.map((item,index)=>{
+  const mental=item?.vertex==='mental'&&item.component==='Atlas'&&['local_retrieval_unverified','web_reference_unread'].includes(item.provenance);
+  const physical=item?.vertex==='physical'&&item.component==='Ion'&&item.provenance==='retrieved_web_unverified';
+  if(item?.index!==index||(!mental&&!physical)||item.evidenceVerified!==false||item.privateScope!=='shared_isolated')throw Error('Procedencia compartida inválida.');
+  return {index,vertex:item.vertex,component:item.component,provenance:item.provenance,evidenceVerified:false,privateScope:'shared_isolated'};
+ });
+ return {identity:LIA_IDENTITY.name,items,unknownVertex:'event',unknownComponent:'Constelación',absenceOfEvidenceIsNotFalsity:true,truthVerified:false};
+}

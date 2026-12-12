@@ -15,6 +15,41 @@ export function isResidentId(value){
  return typeof value==='string'&&RESIDENT_IDS.has(value);
 }
 
+export function residentWorldSnapshot(residentId,telemetry,{now=Date.now()}={}){
+ const resident=WORKSTATIONS.find(item=>item.id===residentId);
+ if(!resident)throw new TypeError('Habitante no válido.');
+ const age=telemetryAge(telemetry?.at,{now});
+ const available=!!telemetry&&telemetry.connected!==false&&age!==null&&age<=TELEMETRY_FRESH_MS;
+ const status=available?'fresh':telemetry?.connected===false||age!==null&&age>TELEMETRY_FRESH_MS?'stale':'unknown';
+ const byId=new Map((Array.isArray(telemetry?.processes)?telemetry.processes:[]).filter(item=>item&&typeof item.id==='string').map(item=>[item.id,item]));
+ const processes=available?resident.processIds.flatMap(processId=>{
+  const process=byId.get(processId);
+  if(!process)return [];
+  return [{processId,state:process.state,phase:typeof process.phase==='string'?process.phase:null}];
+ }):[];
+ return {residentId,status,source:'coordinator-process-telemetry',observedAt:available?new Date(telemetry.at).toISOString():null,verified:false,processes};
+}
+
+export function buildResidentWorldEvents(telemetry,{now=Date.now()}={}){
+ const age=telemetryAge(telemetry?.at,{now});
+ if(!telemetry||telemetry.connected===false||age===null||age>TELEMETRY_FRESH_MS)return [];
+ const processes=new Map();
+ for(const process of Array.isArray(telemetry.processes)?telemetry.processes:[]){
+  if(process&&typeof process.id==='string')processes.set(process.id,process);
+ }
+ const telemetryAt=new Date(telemetry.at).toISOString(),events=[];
+ for(const resident of WORKSTATIONS){
+  for(const processId of resident.processIds){
+   const process=processes.get(processId);
+   if(!process||typeof process.state!=='string')continue;
+   const phase=typeof process.phase==='string'?process.phase:null;
+   if(resident.activePhases&&(!phase||!resident.activePhases.includes(phase)))continue;
+   events.push({residentId:resident.id,processId,state:process.state,phase,telemetryAt});
+  }
+ }
+ return events;
+}
+
 export function residentMemoryEventKey({residentId,processId,state,phase},at=Date.now(),windowMs=RESIDENT_MEMORY_WINDOW_MS){
  return [residentId,processId,state,phase||'none',Math.floor(at/windowMs)].join(':');
 }

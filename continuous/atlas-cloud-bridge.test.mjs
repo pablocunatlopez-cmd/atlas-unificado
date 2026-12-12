@@ -1,6 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createCloudBridge,publicBridgeCapabilities} from './atlas-cloud-bridge.mjs';
+import {classifyLiaChatSources} from './lia-chat-provenance.mjs';
+import {residentObservationContext} from '../cloud/lib/core/resident-conversation.mjs';
 const token='a'.repeat(64),siteUrl='https://atlas.example/';
 
 test('self-review enqueues a real coordinator action and publishes only measured public counters',async()=>{
@@ -40,6 +42,24 @@ test('outbound bridge gives cloud only safe result and forces local shared priva
  assert.equal(JSON.parse(local.options.body).sharedSession,true);assert.equal(local.options.headers.Authorization,undefined);
  assert.equal(requests.find(item=>item.url.startsWith(siteUrl)).options.redirect,'error');
 });
+test('bridge sends bounded shared provenance without source contents or private metadata',async()=>{
+ const actions=[];
+ const provenance=classifyLiaChatSources({sources:[{url:'https://example.org/a'}],webRead:true,webSourceUrls:['https://example.org/a'],sharedSession:true});
+ const request=async(url,options={})=>{
+  if(url.endsWith('/chat/health'))return Response.json({ready:true});
+  if(url.endsWith('/chat/'))return new Response('<meta name="atlas-token" content="bb">');
+  if(url.endsWith('/chat/message'))return Response.json({answer:'Hola',model:'atlas-local',liaProvenance:{...provenance,secret:'never-upload',items:provenance.items.map(item=>({...item,url:'https://private.example'}))}});
+  if(url===siteUrl+'api/cloud/bridge'){
+   const input=JSON.parse(options.body);actions.push(input);
+   return Response.json(input.action==='claim'?{job:{id:'job-1',leaseToken:'lease',messages:[{role:'user',content:'Hola'}]}}:{ok:true});
+  }
+  return Response.json({});
+ };
+ assert.equal((await createCloudBridge({siteUrl,token,request}).tick()).status,'completed');
+ const sent=actions.find(item=>item.action==='complete').result.liaProvenance;
+ assert.deepEqual(sent,provenance);
+ assert.doesNotMatch(JSON.stringify(sent),/private\.example|never-upload/);
+});
 test('offline PC never claims jobs or advertises a model as online',async()=>{
  let cloudCalls=0;const request=async url=>{if(url.startsWith(siteUrl))cloudCalls++;return {ok:true,json:async()=>({ready:false})};};
  assert.equal((await createCloudBridge({siteUrl,token,request}).tick()).status,'offline');assert.equal(cloudCalls,0);
@@ -77,7 +97,7 @@ test('world jobs repair and review actual bounded plans in shared JSON mode',asy
   if(url.endsWith('/chat/'))return new Response('<meta name="atlas-token" content="aa">');
   if(url.endsWith('/chat/message'))return Response.json({answer:JSON.stringify(outputs.shift()),model:'atlas-local',sources:[{private:'do-not-upload'}]});
   const input=JSON.parse(options.body);actions.push(input);
-  return Response.json(input.action==='claim'?{job:{id:'job-world',kind:'world',question:'Crea una galería 3D',leaseToken:'lease',messages:[{role:'user',content:'Otra conversación anterior'},{role:'user',content:'Crea una galería 3D'}]}}:{ok:true});
+  return Response.json(input.action==='claim'?{job:{id:'job-world',kind:'world',question:'Crea una galería 3D',parameters:{worldContext:residentObservationContext('games-desk',[])},leaseToken:'lease',messages:[{role:'user',content:'Otra conversación anterior'},{role:'user',content:'Crea una galería 3D'}]}}:{ok:true});
  };
  assert.equal((await createCloudBridge({siteUrl,token,request}).tick()).status,'completed');
  const completed=actions.find(input=>input.action==='complete');
@@ -87,7 +107,7 @@ test('world jobs repair and review actual bounded plans in shared JSON mode',asy
  const prompts=calls.filter(call=>call.url.endsWith('/chat/message'));
  assert.equal(prompts.length,4);
  for(const prompt of prompts){
-  const body=JSON.parse(prompt.options.body);assert.equal(body.sharedSession,true);assert.equal(body.json,true);assert.equal(body.creativeMode,'world');assert.equal(body.tools,false);assert.equal(body.external,false);assert.equal(body.internet,false);assert.equal(body.messages.length,1);assert.equal(prompt.options.headers.Authorization,undefined);assert.equal(prompt.options.headers['X-Atlas-Token'],'aa');
+  const body=JSON.parse(prompt.options.body);assert.equal(body.sharedSession,true);assert.equal(body.json,true);assert.equal(body.creativeMode,'world');assert.equal(body.residentContext.role,'Generación de planes 3D');assert.equal(body.tools,false);assert.equal(body.external,false);assert.equal(body.internet,false);assert.equal(body.messages.length,1);assert.equal(prompt.options.headers.Authorization,undefined);assert.equal(prompt.options.headers['X-Atlas-Token'],'aa');
   assert.doesNotMatch(JSON.stringify(body),/Otra conversación anterior/);
  }
  assert.match(JSON.parse(prompts[1].options.body).messages[0].content,/validador externo/);

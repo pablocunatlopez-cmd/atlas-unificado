@@ -6,8 +6,8 @@ export async function createRenderEngine(canvas, {gpu=globalThis.navigator?.gpu,
   let reason='Este navegador no ofrece WebGPU.';
   if(gpu){
     try {
-      const module=await loadGPU();
-      return await module.createGPUEngine(canvas);
+      const gpuModule=await loadGPU();
+      return await gpuModule.createGPUEngine(canvas);
     } catch(error) {
       reason='WebGPU no pudo iniciarse en este dispositivo.';
       console.warn(reason,error);

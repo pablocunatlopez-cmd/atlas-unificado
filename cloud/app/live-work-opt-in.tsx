@@ -50,7 +50,8 @@ export default function LiveWorkOptIn({room, bridgeOnline = true}: Props) {
   const busy = useRef(false);
 
   useEffect(() => {
-    setEnabled(readOptIn());
+    const timer = setTimeout(() => setEnabled(readOptIn()), 0);
+    return () => clearTimeout(timer);
   }, []);
 
   const sendBeat = useCallback(async (signal?: AbortSignal) => {
@@ -107,7 +108,7 @@ export default function LiveWorkOptIn({room, bridgeOnline = true}: Props) {
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
-    void sendBeat(controller.signal);
+    const initial = setTimeout(() => void sendBeat(controller.signal), 0);
     const interval = setInterval(() => void sendBeat(controller.signal), BEAT_MS);
     const onVisibility = () => {
       if (!document.hidden) void sendBeat(controller.signal);
@@ -115,6 +116,7 @@ export default function LiveWorkOptIn({room, bridgeOnline = true}: Props) {
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       controller.abort();
+      clearTimeout(initial);
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisibility);
     };

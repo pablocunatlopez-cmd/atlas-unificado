@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {RESIDENT_MEMORY_WINDOW_MS,buildResidentMemoryEvents,isResidentId,residentMemoryEventKey,residentMemorySummary} from './resident-memory.mjs';
+import {TELEMETRY_FRESH_MS} from '../../public/house/process-state.js';
+import {RESIDENT_MEMORY_WINDOW_MS,buildResidentMemoryEvents,buildResidentWorldEvents,isResidentId,residentMemoryEventKey,residentMemorySummary,residentWorldSnapshot} from './resident-memory.mjs';
 
 const now=Date.UTC(2026,10,15,12,0,0);
 const telemetry=(processes,at=now,extra={})=>({at:new Date(at).toISOString(),connected:true,processes,...extra});
@@ -36,4 +37,32 @@ test('event keys are stable inside a time bucket and bounded per observation pas
  assert.equal(isResidentId('unknown'),false);
  assert.equal(residentMemorySummary({state:'passed',phase:'apply'}),'Resultado reportado · Aplicar');
  assert.equal(residentMemorySummary({state:'failed',phase:null}),'Fallo reportado');
+});
+
+test('world snapshots distinguish fresh reported state from stale or missing telemetry',()=>{
+ const fresh=telemetry([{id:'experience',state:'running',phase:'apply'}]);
+ assert.deepEqual(residentWorldSnapshot('lab-bench',fresh,{now}),{
+  residentId:'lab-bench',status:'fresh',source:'coordinator-process-telemetry',observedAt:new Date(now).toISOString(),verified:false,
+  processes:[{processId:'experience',state:'running',phase:'apply'}],
+ });
+ assert.equal(residentWorldSnapshot('lab-bench',telemetry(fresh.processes,now-TELEMETRY_FRESH_MS-1),{now}).status,'stale');
+ assert.equal(residentWorldSnapshot('lab-bench',null,{now}).status,'unknown');
+ assert.deepEqual(residentWorldSnapshot('lab-bench',null,{now}).processes,[]);
+ assert.throws(()=>residentWorldSnapshot('unknown',fresh,{now}),/Habitante/);
+});
+
+test('world transitions include only processes assigned to the resident and relevant phase',()=>{
+ const changes=buildResidentWorldEvents(telemetry([
+  {id:'experience',state:'running',phase:'apply'},
+  {id:'tools',state:'failed',phase:'apply'},
+  {id:'video',state:'passed',phase:'apply'},
+ ]),{now});
+ assert.deepEqual(changes.map(item=>[item.residentId,item.processId,item.state,item.phase]),[
+  ['lab-bench','experience','running','apply'],
+  ['cinema-projector','video','passed','apply'],
+  ['body-console','tools','failed','apply'],
+  ['body-arm','tools','failed','apply'],
+ ]);
+ assert.ok(changes.every(item=>item.telemetryAt===new Date(now).toISOString()));
+ assert.deepEqual(buildResidentWorldEvents(telemetry([{id:'experience',state:'running',phase:'apply'}],now-TELEMETRY_FRESH_MS-1),{now}),[]);
 });

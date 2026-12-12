@@ -40,7 +40,8 @@ const validRoom=(value:unknown):value is HouseRoom=>typeof value==='string'&&HOU
 
 export function HouseScene(props:Props){
  const frame=useRef<HTMLIFrameElement>(null),latest=useRef(props),currentRoom=useRef<HouseRoom|null>(null),pending=useRef(new Map<string,{resolve:(value:unknown)=>void;reject:(error:Error)=>void;timeout:ReturnType<typeof setTimeout>}>());
- const[ready,setReady]=useState(false),[error,setError]=useState<string|null>(null);latest.current=props;
+ const[ready,setReady]=useState(false),[error,setError]=useState<string|null>(null);
+ useEffect(()=>{latest.current=props;},[props]);
  const api=useMemo<HouseAPI>(()=>{
   const send=(type:string,value:Record<string,unknown>={})=>frame.current?.contentWindow?.postMessage({type:'atlas:house:'+type,...value},location.origin);
   function request<T>(kind:string,value:Record<string,unknown>,duration:number):Promise<T>{
