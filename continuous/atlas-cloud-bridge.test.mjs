@@ -143,6 +143,23 @@ test('world jobs repair and review actual bounded plans in shared JSON mode',asy
  assert.match(JSON.parse(prompts[1].options.body).messages[0].content,/validador externo/);
 });
 
+test('ERAS team executes design, plan and critique as separate bounded calls to the same local model',async()=>{
+ const outputs=[{concept:'Un arco para explorar',unknowns:['Sin fuentes verificadas']},{title:'ERAS',variant:'eras',lighting:'day',palette:'Azul',objects:[]},{ok:true,issues:[],suggestion:''}];
+ const calls=[],actions=[];
+ const request=async(url,options={})=>{
+  if(url.endsWith('/process/status'))return Response.json({processes:[]});
+  if(url.endsWith('/chat/health'))return Response.json({ready:true,modelName:'Qwen'});
+  if(url.endsWith('/chat/'))return new Response('<meta name="atlas-token" content="aa">');
+  if(url.endsWith('/chat/message')){calls.push(JSON.parse(options.body));return Response.json({answer:JSON.stringify(outputs.shift()),model:'atlas-local'});}
+  if(url===siteUrl+'api/cloud/bridge'){const input=JSON.parse(options.body);actions.push(input);return Response.json(input.action==='claim'?{job:{id:'job-eras',kind:'game',question:'ERAS',parameters:{workflow:'eras-team-v1'},leaseToken:'lease',messages:[{role:'user',content:'ERAS'}]}}:{ok:true});}
+  return Response.json({});
+ };
+ assert.equal((await createCloudBridge({siteUrl,token,request}).tick()).status,'completed');
+ assert.equal(calls.length,3);assert.ok(calls.every(call=>call.json===true&&call.tools===false&&call.external===false&&call.internet===false));
+ const creative=actions.find(action=>action.action==='complete').result.creative;
+ assert.equal(creative.plan.variant,'eras');assert.equal(creative.team.design.concept,'Un arco para explorar');assert.equal(creative.team.critique.ok,true);
+});
+
 test('local busy retry is bounded by cancellation and never publishes a partial response',async()=>{
  const controller=new AbortController(),actions=[];let attempts=0;
  const request=async(url,options={})=>{

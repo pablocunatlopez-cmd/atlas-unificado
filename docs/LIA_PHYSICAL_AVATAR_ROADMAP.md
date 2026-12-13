@@ -88,7 +88,7 @@ No habilitar actuadores, movimiento autónomo, micrófonos o cámaras como exten
 
 Los personajes actuales deben aportar capacidades existentes sin fingir que cada nombre es una IA independiente. Para el trabajo físico, Lía formula el objetivo; Talo y Zuri ya pueden producir planes procedurales; Vera y Alba pueden aportar fuentes; Nora conserva el expediente; Ada, Nilo y Cota aportan comprobaciones acotadas; Ion y Pico siguen siendo herramientas de software. Ninguno tiene hoy autoridad para accionar una impresora.
 
-Se proponen **seis perfiles ficticios nuevos** para cubrir huecos concretos. Son perspectivas de diseño, no recreaciones de personas históricas, no voces imitadas y no procesos implementados. Antes de activarlos en la casa, cada uno necesita una entrada de proceso real, contrato de entrada/salida, prueba propia y telemetría veraz.
+Se proponen **seis perfiles ficticios nuevos** para cubrir huecos concretos. Son perspectivas de diseño, no recreaciones de personas históricas ni voces imitadas. Bruna ya participa como función de Qwen en encargos de mundos ERAS, no en el diseño físico; los demás perfiles siguen propuestos. Antes de activarlos como habitantes en la casa, cada uno necesita una entrada de proceso real, contrato de entrada/salida, prueba propia y telemetría veraz.
 
 | Perfil propuesto | Inspiración de método | Encargo acotado | Evidencia que debe producir |
 | --- | --- | --- | --- |

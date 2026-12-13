@@ -2,7 +2,7 @@ import {buildLiaHypothesisLedger} from '../../../continuous/lia-hypothesis-ledge
 import {sanitizeSharedLiaProvenance} from '../../../continuous/lia-chat-provenance.mjs';
 import {attachLiaRuntime} from '../core/lia-runtime.mjs';
 /** D1-backed, user-isolated handoff to the owner's local inference worker. */
-import {validateCreativePlan} from '../creative/plan.mjs';
+import {validateCreativePlan,validateErasTeamReport} from '../creative/plan.mjs';
 import {sanitizeProcessTelemetry} from '../core/process-telemetry.mjs';
 import {RESIDENT_MEMORY_LIMIT,RESIDENT_MEMORY_RETENTION_MS,buildResidentMemoryEvents,buildResidentWorldEvents,isResidentId,residentWorldSnapshot} from '../core/resident-memory.mjs';
 import {residentObservationContext} from '../core/resident-conversation.mjs';
@@ -166,7 +166,9 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
   const residentProfile=residentId===undefined?null:residentObservationContext(residentId,[]);
   const requiredProcess=RESIDENT_ACTION_PROCESS[kind];
   if(residentId!==undefined&&kind!=='chat'&&(!requiredProcess||!residentProfile.processIds.includes(requiredProcess)))fail('Este personaje no tiene asignada la función solicitada.');
-  const baseParameters=kind==='video'?{frames:input.parameters?.frames??17,steps:input.parameters?.steps??5,fps:8,width:480,height:272}:{};
+  if(input.erasTeam!==undefined&&typeof input.erasTeam!=='boolean')fail('El equipo ERAS no es válido.');
+  if(input.erasTeam===true&&(kind!=='game'||!['games-desk','games-maquette'].includes(residentId)))fail('El equipo ERAS requiere un puesto creativo de la casa.');
+  const baseParameters=kind==='video'?{frames:input.parameters?.frames??17,steps:input.parameters?.steps??5,fps:8,width:480,height:272}:input.erasTeam===true?{workflow:'eras-team-v1'}:{};
   let parameters=baseParameters;
   if(kind==='video'&&(![17,33,49,65,81].includes(parameters.frames)||!Number.isInteger(parameters.steps)||parameters.steps<5||parameters.steps>30))fail('La duración o los pasos de vídeo exceden los límites.');
   const message=input.message.trim(),id=await cloudJobId(userId,input.requestId),at=now();
@@ -294,7 +296,7 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
    const row=await one("SELECT status,lease_token,created_at,attempts FROM cloud_jobs WHERE id=?",input.jobId);
    if(!row||row.status!=='running'||row.lease_token!==input.leaseToken)return {ok:true,continue:false};
    const progress=Number.isFinite(input.progress)?Math.max(0,Math.min(99,Math.floor(input.progress))):0;
-   const stage=['architect','critic','repair','revision','video','sampling','encoding','restoring','queued'].includes(input.stage)?input.stage:null;
+   const stage=['design','architect','critic','repair','revision','video','sampling','encoding','restoring','queued'].includes(input.stage)?input.stage:null;
    await statement("UPDATE cloud_jobs SET lease_until=?,updated_at=?,progress=MAX(progress,?),stage=COALESCE(?,stage) WHERE id=? AND lease_token=? AND status='running'",now()+LEASE_MS,now(),progress,stage,input.jobId,input.leaseToken).run();
   }
   const waiting=await one("SELECT count(*) AS total FROM cloud_jobs WHERE status='queued'");
@@ -349,12 +351,17 @@ export function createCloudQueue(db,{now=()=>Date.now(),uuid=()=>crypto.randomUU
   if(['world','game'].includes(row.kind)){
    const mode=row.kind==='game'?'game':'3d';let plan;
    try{plan=validateCreativePlan(result.creative?.plan,mode);}catch{fail('El diseño no superó la validación geométrica.');}
+   const isErasTeam=JSON.parse(row.parameters||'{}').workflow==='eras-team-v1';let team;
+   if(isErasTeam){
+    if(plan.variant!=='eras')fail('El equipo ERAS no devolvió un escenario ERAS.');
+    try{team=validateErasTeamReport(result.creative?.team);}catch{fail('El equipo ERAS no devolvió un informe válido.');}
+   }
    if(typeof compileCreative!=='function')fail('El compilador 3D no está disponible.',503);
    const generated=compileCreative(row.question,mode,{plan});
    const h=input.jobId.slice(4),projectId=`${h.slice(0,8)}-${h.slice(8,12)}-4${h.slice(13,16)}-8${h.slice(17,20)}-${h.slice(20,32)}`;
-   const date=new Date(at).toISOString(),content=JSON.stringify({brief:generated.brief,code:generated.code});
+   const date=new Date(at).toISOString(),content=JSON.stringify({brief:generated.brief,code:generated.code,...(team?{teamReport:team}:{})});
    value.answer=`He creado ${mode==='game'?'un prototipo 3D jugable':'un entorno 3D'} con un plan de Qwen validado y geometría procedural. [Abrir en el taller](/taller?project=${projectId}). Puedes recorrerlo, modificarlo y exportar sus archivos. La revisión es otra pasada del mismo Qwen; no acredita calidad AAA.`;
-   value.creative={projectId,plan,review:{roles:['Arquitecto Qwen','Revisor Qwen'],independentModels:false,geometryValidated:true}};
+   value.creative={projectId,plan,review:{roles:['Arquitecto Qwen','Revisor Qwen'],independentModels:false,geometryValidated:true},...(team?{team}: {})};
    extra.push(statement(`INSERT OR IGNORE INTO studio_projects(id,user_id,title,mode,revision,created_at,updated_at) SELECT ?,user_id,?,?,1,?,? FROM cloud_jobs WHERE id=? AND lease_token=? AND status='running' AND lease_until>=?`,projectId,plan.title,mode,date,date,input.jobId,input.leaseToken,at),statement(`INSERT OR IGNORE INTO studio_versions(id,project_id,version,content,created_at) SELECT ?,?,1,?,? FROM cloud_jobs WHERE id=? AND lease_token=? AND status='running' AND lease_until>=?`,projectId+'-v1',projectId,content,date,input.jobId,input.leaseToken,at));
   }
   if(row.kind==='video'){

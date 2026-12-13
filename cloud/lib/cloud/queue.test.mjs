@@ -597,6 +597,27 @@ test('ERAS game assignments bind either creative resident to the owned saved pro
   assert.equal(saved.result.residentAction.outcomeReference,saved.result.creative.projectId);
   await assert.rejects(queue.getJob('another-user',job.id),error=>error.status===404);
  });
+ await t.test('ERAS team jobs require their bounded report and cannot change workflow on retry',async t=>{
+  const {queue,sqlite}=fixture(t,{compileCreative:compiler([])});
+  const input=next('ERAS: crea un mundo',{kind:'game',worldResidentId:'games-desk',erasTeam:true});
+  await assert.rejects(queue.enqueue('owner',{...input,worldResidentId:'lab-desk'}),error=>error.status===400);
+  const accepted=await queue.enqueue('owner',input);
+  await assert.rejects(queue.enqueue('owner',{...input,erasTeam:false}),error=>error.status===409);
+  const {job}=await queue.claim(bridge);assert.equal(job.parameters.workflow,'eras-team-v1');
+  const plan={...creativePlan('game'),variant:'eras'};
+  const report={version:1,design:{concept:'Un arco',unknowns:['Sin fuentes']},critique:{ok:false,issues:['Prueba visual pendiente'],suggestion:''},revised:false,secret:'not retained'};
+  for(const creative of [{plan},{plan:{...plan,variant:'exploration'},team:report},{plan,team:{...report,design:{concept:'',unknowns:[]}}}]){
+   await assert.rejects(queue.complete({jobId:job.id,leaseToken:job.leaseToken,result:{...result,creative}}),error=>error.status===400);
+  }
+  assert.equal(sqlite.prepare('SELECT count(*) AS n FROM studio_projects').get().n,0);
+  await queue.complete({jobId:job.id,leaseToken:job.leaseToken,result:{...result,creative:{plan,team:report}}});
+  const saved=await queue.getJob('owner',accepted.jobId);
+  assert.deepEqual(saved.result.creative.team,{version:1,design:report.design,critique:report.critique,revised:false});
+  const stored=JSON.parse(sqlite.prepare('SELECT content FROM studio_versions WHERE project_id=? AND version=1').get(saved.result.creative.projectId).content);
+  assert.deepEqual(stored.teamReport,saved.result.creative.team);
+  assert.doesNotMatch(JSON.stringify(saved),/not retained/);
+  await assert.rejects(queue.getJob('other',job.id),error=>error.status===404);
+ });
 });
 test('video parameters are bounded, request ids bind parameters and completed artifacts bind exactly to the job',async t=>{
  const {queue,sqlite}=fixture(t);

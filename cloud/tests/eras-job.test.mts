@@ -8,6 +8,7 @@ test('ERAS assignments target only existing creative stations and retain the use
   assert.ok(residentById(builder.id)?.processIds.includes('creative'));
   const request=erasJobRequest(' Un jardín azul ',builder.id,'request-1');
   assert.equal(request.kind,'game');assert.equal(request.worldResidentId,builder.id);
+  assert.equal(request.erasTeam,true);
   assert.equal(request.requestId,'request-1');assert.match(request.message,/escenario eras/);assert.match(request.message,/Un jardín azul$/);
  }
  assert.throws(()=>erasJobRequest(' ','games-desk','id'));

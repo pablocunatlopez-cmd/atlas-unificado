@@ -4,6 +4,7 @@ import {getChatGPTUser} from '@/app/chatgpt-auth';
 import {allowedOrigin,privateHeaders} from '@/lib/server-state';
 import {generateProject} from '@/lib/studio/generator';
 import type {Brief,StudioMode} from '@/lib/studio/scene';
+import type {ErasTeamReport} from '@/lib/studio/eras-job';
 import {STUDIO_SQL} from '@/lib/studio/storage-sql';
 export const dynamic='force-dynamic';
 const schema=z.object({id:z.string().uuid().optional(),revision:z.number().int().min(1).optional(),prompt:z.string().trim().min(1).max(4000).optional(),mode:z.enum(['code','image','3d','game']).optional(),code:z.string().min(30).max(240000).optional(),seed:z.number().int().min(0).max(4294967295).optional(),quality:z.enum(['balanced','high']).optional(),lighting:z.enum(['day','sunset','night']).optional(),palette:z.enum(['Titanio','Oro','Azul','Rojo','Verde','Rosa','Blanco','Negro']).optional()});
@@ -12,8 +13,8 @@ type Version={version:number;content:string;created_at:string};
 async function getProject(user:string,id:string,version?:number){
  if(!env.DB)throw new Error('DB');const p=await env.DB.prepare(STUDIO_SQL.project).bind(id,user).first<Row>();if(!p)return null;
  const v=await env.DB.prepare('SELECT version,content,created_at FROM studio_versions WHERE project_id=? AND version=?').bind(id,version||p.revision).first<Version>();if(!v)return null;
- const versions=await env.DB.prepare('SELECT version,created_at FROM studio_versions WHERE project_id=? ORDER BY version DESC').bind(id).all<{version:number;created_at:string}>();const content=JSON.parse(v.content) as{brief:Brief;code:string};
- return{id:p.id,title:content.brief.title,mode:content.brief.mode,prompt:content.brief.prompt,brief:content.brief,code:content.code,revision:p.revision,viewingVersion:v.version,createdAt:p.created_at,updatedAt:p.updated_at,versions:versions.results.map(v=>({version:v.version,date:v.created_at}))};
+ const versions=await env.DB.prepare('SELECT version,created_at FROM studio_versions WHERE project_id=? ORDER BY version DESC').bind(id).all<{version:number;created_at:string}>();const content=JSON.parse(v.content) as{brief:Brief;code:string;teamReport?:ErasTeamReport};
+ return{id:p.id,title:content.brief.title,mode:content.brief.mode,prompt:content.brief.prompt,brief:content.brief,code:content.code,...(content.teamReport?{teamReport:content.teamReport}:{}),revision:p.revision,viewingVersion:v.version,createdAt:p.created_at,updatedAt:p.updated_at,versions:versions.results.map(v=>({version:v.version,date:v.created_at}))};
 }
 export async function GET(request:Request){
  const user=await getChatGPTUser();if(!user)return Response.json({error:'Inicia sesión para abrir tus proyectos.'},{status:401,headers:privateHeaders});if(!env.DB)return Response.json({error:'Los proyectos no están disponibles.'},{status:503,headers:privateHeaders});

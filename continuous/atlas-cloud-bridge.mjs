@@ -15,7 +15,7 @@ const ROOT=path.dirname(fileURLToPath(import.meta.url)),DATA=path.join(ROOT,'dat
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const VIDEO_ID=/^video-\d{13}-[a-f0-9]{8}$/;
 const CLOUD_JOB_ID=/^job-[a-f0-9]{64}$/;
-const STAGES=new Set(['architect','critic','repair','revision','video','sampling','encoding','restoring','queued']);
+const STAGES=new Set(['design','architect','critic','repair','revision','video','sampling','encoding','restoring','queued']);
 const boundedBytes=value=>Number.isFinite(value)&&value>0?Math.min(100_000_000_000,Math.floor(value)):0;
 export function publicBridgeCapabilities(input){
  const status=input?.status&&typeof input.status==='object'?input.status:input;
@@ -151,7 +151,7 @@ export function createCloudBridge({siteUrl,token,request=fetch,onState=()=>{},lo
     let safeResult;
     if(kind==='world'||kind==='game'){
      const prompt=typeof job.question==='string'?job.question:[...job.messages].reverse().find(message=>message.role==='user')?.content;
-     const creative=await planCreativeWorld(prompt,kind==='game'?'game':'3d',async text=>(await chat([{role:'user',content:text}],jobSignal,{json:true,creativeMode:kind,residentContext:job.parameters?.worldContext??null})).answer,{signal:jobSignal,onStage:event=>onProgress({...event,progress:({architect:10,repair:25,critic:65,revision:80})[event.stage]})});
+     const creative=await planCreativeWorld(prompt,kind==='game'?'game':'3d',async text=>(await chat([{role:'user',content:text}],jobSignal,{json:true,creativeMode:kind,residentContext:job.parameters?.worldContext??null})).answer,{signal:jobSignal,erasTeam:job.parameters?.workflow==='eras-team-v1',onStage:event=>onProgress({...event,progress:({design:5,architect:15,repair:30,critic:65,revision:80})[event.stage]})});
      safeResult={answer:'He diseñado y validado el plan de un '+(kind==='game'?'prototipo de juego':'entorno 3D')+'.',model:'atlas-local',modelName,creative};
     }else if(kind==='review'){
      onProgress({stage:'critic',progress:25});
