@@ -199,7 +199,7 @@ export default function AtlasHouse({signedIn,displayName,signInPath}:Props){
 
    <dialog ref={dialog} className={styles.workspace} aria-labelledby="atlas-house-workspace-title" onCancel={event=>{event.preventDefault();close();}} onClick={event=>{if(event.target===event.currentTarget)close();}}>
     {workspace&&<><div className={styles.workspaceHeader}><div><span>ATLAS / {workspace==='eras'?'ERAS':rooms[workspace].short.toUpperCase()}</span><h2 id="atlas-house-workspace-title">{workspace==='eras'?'Oráculo de ERAS':rooms[workspace].title}</h2></div><button ref={closeButton} type="button" className={styles.closeWorkspace} onClick={close} aria-label="Cerrar espacio"> <X size={16}/> </button></div>
-     {workspace==='eras'&&<div className={styles.oraclePanel}><ErasDemo/></div>}
+     {workspace==='eras'&&<div className={styles.oraclePanel}><ErasDemo onVisitResident={visitResident}/></div>}
      {workspace==='salon'&&<iframe className={styles.chatFrame} title="Conversar con Atlas" src="/chat/" allow="clipboard-write"/>}
      {workspace==='music'&&<MusicStudio/>}
      {(workspace==='lab'||workspace==='games')&&<WorldWorkshop mode={workspace==='lab'?'3d':'game'} ready={signedIn}/>} 

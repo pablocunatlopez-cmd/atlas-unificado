@@ -176,6 +176,8 @@ El [análisis del avatar y el taller](LIA_PHYSICAL_AVATAR_ROADMAP.md) propone se
 
 **Bruna, Jaz, Haytham, Kira, Mica y Grace no están en `residents.js`, no son agentes activos y no cuentan como habitantes.** Solo se incorporarán al roster si cada perfil tiene una función de código acotada, contrato verificable, pruebas y telemetría que demuestre trabajo real. La autoridad de impresión seguirá siendo humana.
 
+En el oráculo ERAS, «Equipo y funciones» presenta un mapa de responsabilidades para el proyecto, enlazado desde la casa a los puestos ya existentes. Incluye a Bruna como perfil propuesto para forma y diseño, inspirado en el método de Leonardo da Vinci. El mapa no asigna trabajos, no activa herramientas y no acredita que un puesto haya producido un resultado de ERAS. Los entregables indicados son objetivos, salvo cuando se describe una capacidad existente; no constituyen un expediente guardado ni una orquestación implementada.
+
 ## 5. Las diez salas y las superficies actuales
 
 Las diez salas del código coinciden con las diez del diseño reciente:
