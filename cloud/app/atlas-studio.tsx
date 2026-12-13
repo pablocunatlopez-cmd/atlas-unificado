@@ -8,6 +8,7 @@ import type {StudioProject,ProjectSummary} from '@/lib/studio/types';
 import {compatibleRuntime} from '@/lib/studio/runtime-compat.mjs';
 import AvatarSketch from './avatar-sketch';
 import ErasDemo from './eras-demo';
+import ErasTeamReport from './eras-team-report';
 type Request={text:string;mode:StudioMode;key:number};
 const modes:{id:StudioMode;label:string;icon:typeof Code2}[]=[{id:'code',label:'Código',icon:Code2},{id:'image',label:'Imagen',icon:ImageIcon},{id:'3d',label:'3D',icon:Box},{id:'game',label:'Videojuego',icon:Gamepad2}];
 const examples=[{mode:'image' as const,text:'Una escultura de oro sobre mármol, luz de atardecer',label:'Un render de producto',icon:ImageIcon},{mode:'game' as const,text:'Un videojuego 3D de conducción al atardecer',label:'Un juego de conducción',icon:Gamepad2},{mode:'game' as const,text:'ERAS: un videojuego de exploración de la espiral temporal',label:'Explorar ERAS',icon:Gamepad2},{mode:'3d' as const,text:'Un salón de arquitectura minimalista blanco con luz cálida',label:'Una escena arquitectónica',icon:Box},{mode:'code' as const,text:'Una aplicación de tareas minimalista con filtros',label:'Una aplicación funcional',icon:Code2}];
@@ -60,6 +61,7 @@ export default function AtlasStudio({request,ready,initialProjectId}:{request:Re
    <ErasDemo/><AvatarSketch/>
   </>:<>
    <div className="project-header"><button className="studio-icon-button" onClick={startNew} aria-label="Volver al estudio"><ArrowLeft size={18}/></button><div><h1>{project.title}</h1><span>{modes.find(m=>m.id===project.mode)?.label} <i/> {changed?'Cambios sin guardar':'Revisión '+project.viewingVersion}{project.viewingVersion!==project.revision?' de '+project.revision:''}</span></div><div className="project-tools"><button onClick={()=>setCodeOpen(!codeOpen)} className={codeOpen?'selected':''} title="Mostrar código"><Code2 size={15}/><span>Código</span></button><button onClick={()=>setPropsOpen(!propsOpen)} className={propsOpen?'selected':''} title="Propiedades"><Settings2 size={15}/><span>Ajustar</span></button><button className="studio-icon-button" aria-label={full?'Reducir vista':'Ampliar vista'} onClick={()=>setFull(!full)}><Maximize2 size={16}/></button><button className="studio-export-button" onClick={()=>download(filename(project.title)+'.html',compatibleRuntime(code),'text/html')}><ArrowDownToLine size={14}/><span>Exportar HTML</span></button></div></div>
+   {project.teamReport&&<details><summary>Informe del equipo ERAS · versión {project.viewingVersion}</summary><ErasTeamReport report={project.teamReport}/></details>}
    {error&&<div className="studio-error" role="alert">{error}<button aria-label="Cerrar aviso" onClick={()=>setError('')}><X size={14}/></button></div>}
    {project.brief.unsupported.length>0&&<p className="project-scope-note">{project.brief.unsupported.join(' ')}</p>}
    {printReport&&<section id="print-report" className={'print-report '+(printReport.errors.length?'has-errors':'has-warnings')} aria-live="polite">

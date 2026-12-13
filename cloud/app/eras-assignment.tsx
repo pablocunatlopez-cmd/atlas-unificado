@@ -1,12 +1,13 @@
 'use client';
 
 import {useEffect,useId,useRef,useState} from 'react';
-import {ERAS_BUILDERS,erasJobRequest,type ErasBuilder} from '@/lib/studio/eras-job';
+import {ERAS_BUILDERS,erasJobRequest,type ErasBuilder,type ErasTeamReport as Report} from '@/lib/studio/eras-job';
+import ErasTeamReport from './eras-team-report';
 import styles from './eras-demo.module.css';
 
-type Job={id:string;status:string;stage?:string;error?:string;result?:{creative?:{projectId:string;plan?:{variant?:string}}}};
+type Job={id:string;status:string;stage?:string;error?:string;result?:{creative?:{projectId:string;plan?:{variant?:string};team?:Report}}};
 const terminal=new Set(['completed','failed','cancelled']);
-const stages:Record<string,string>={queued:'Esperando al PC',architect:'Qwen está diseñando',repair:'Corrigiendo el plan',critic:'Qwen está revisando el plan',revision:'Revisando el diseño',completed:'Trabajo terminado'};
+const stages:Record<string,string>={queued:'Esperando al PC',design:'Bruna · propuesta de diseño con Qwen',architect:'Puesto creativo · plan con Qwen',repair:'Corrigiendo el plan',critic:'Ada · crítica con Qwen',revision:'Revisando el diseño',completed:'Trabajo terminado'};
 
 export default function ErasAssignment({ready,signInPath}:{ready:boolean;signInPath:string}){
  const [idea,setIdea]=useState(''),[resident,setResident]=useState<ErasBuilder>('games-desk'),[job,setJob]=useState<Job|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -62,7 +63,7 @@ export default function ErasAssignment({ready,signInPath}:{ready:boolean;signInP
  const running=!!job&&!terminal.has(job.status);
  return <section className={styles.assignment} aria-label="Encargar un mundo ERAS">
   <h3>Encargar un mundo a un puesto</h3>
-  <p>Talo y Zuri usan el mismo proceso creativo: Qwen diseña, otra pasada del mismo Qwen revisa y Atlas valida la geometría. No son modelos independientes.</p>
+  <p>Bruna propone la forma; el puesto creativo prepara el plan; Ada lo critica y Atlas comprueba su geometría. Las tres propuestas usan el mismo Qwen, no son agentes independientes. Bruna aún no tiene avatar en la casa.</p>
   <p>Al enviar se guarda el encargo en la nube y se envía al PC con las observaciones del puesto y tus recuerdos guardados para él. El resultado se guarda en tus proyectos. Cerrar el oráculo no cancela el trabajo.</p>
   {!ready&&<p><a href={signInPath} target="_top">Inicia sesión para encargar un mundo</a>.</p>}
   <label htmlFor={builderId}>Puesto encargado</label>
@@ -72,6 +73,7 @@ export default function ErasAssignment({ready,signInPath}:{ready:boolean;signInP
   <div className={styles.actions}><button type="button" disabled={!ready||busy||running||!idea.trim()} onClick={()=>void start()}>Enviar encargo a Qwen</button>{running&&<button type="button" disabled={busy} onClick={()=>void cancel()}>Cancelar encargo</button>}</div>
   {job&&<p role="status">{stages[job.stage||job.status]||({checking:'Consultando el trabajo',running:'Trabajo en curso',failed:'El trabajo falló',cancelled:'Encargo cancelado'}[job.status]||job.status)}{job.status==='completed'&&job.result?.creative?.plan?.variant!=='eras'?' · El plan no eligió el escenario ERAS; revísalo antes de usarlo.':''}</p>}
   {job?.status==='completed'&&job.result?.creative?.projectId&&<p><a href={'/taller/?project='+encodeURIComponent(job.result.creative.projectId)} target="_top">Abrir proyecto guardado en el taller</a></p>}
+  {job?.status==='completed'&&job.result?.creative?.team&&<ErasTeamReport report={job.result.creative.team}/>}
   {job?.status==='failed'&&job.error&&<p role="alert">{job.error}</p>}
   {error&&<p role="alert">{error}</p>}
  </section>;

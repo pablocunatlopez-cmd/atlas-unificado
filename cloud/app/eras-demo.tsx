@@ -44,7 +44,7 @@ export default function ErasDemo({onVisitResident,assignment}:{onVisitResident?:
   {error&&<p role="alert">{error}</p>}
   <details className={styles.team}>
    <summary>Equipo y funciones de ERAS</summary>
-   <p>Mapa de responsabilidades propuesto para este proyecto. Los puestos existentes reflejan procesos compartidos, no trabajadores independientes; solo Talo y Zuri pueden recibir el encargo creativo de esta pantalla.</p>
+   <p>Los puestos existentes reflejan procesos compartidos, no trabajadores independientes. En un encargo, Bruna propone un concepto, Talo o Zuri preparan el plan y Ada lo critica con el mismo Qwen. Los demás roles aún no participan automáticamente.</p>
    <ul>{ERAS_TEAM.map(role=>{const residentId=role.residentId;return <li key={role.id}>
     <strong>{role.name}</strong> <span>· {role.status}</span>
     <p>{role.responsibility} {role.deliverable}</p>
