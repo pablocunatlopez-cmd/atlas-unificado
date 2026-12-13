@@ -6,6 +6,7 @@ import {parseBrief,buildScene,creativeRequest} from '../lib/studio/scene.ts';
 import {generateProject} from '../lib/studio/generator.ts';
 import {validateCreativePlan} from '../lib/creative/plan.mjs';
 import {sceneToGltf,boxGeometry,sphereGeometry} from '../lib/studio/gltf.ts';
+import {ERAS_PROMPT,parseErasSeed} from '../lib/studio/eras.ts';
 import {DatabaseSync} from 'node:sqlite';
 import {STUDIO_SQL} from '../lib/studio/storage-sql.ts';
 const scriptOf=(html:string)=>html.match(/<script>([\s\S]*?)<\/script>/)?.[1]||'';
@@ -77,6 +78,18 @@ test('ERAS provides a reproducible symbolic time journey with a clear playable r
  assert.deepEqual([...seen],['pasado','presente','futuro']);
  assert.match(hud.textContent,/Completado · 8\/8/);
  events.keydown({key:'r',preventDefault:()=>{}});frame();frame();assert.match(hud.textContent,/Pasado simbólico · 0 \/ 8/);
+});
+test('ERAS seeds are bounded and its Blender export matches the chosen world',()=>{
+ for(const [text,seed] of [['0',0],['17',17],['4294967295',4294967295]] as const)assert.equal(parseErasSeed(text),seed);
+ for(const invalid of ['', '-1','1.5','4294967296','12345678901',' 17','x'])assert.throws(()=>parseErasSeed(invalid),/semilla entera/);
+ const seed=parseErasSeed('18'),project=generateProject(ERAS_PROMPT,'game',{seed});
+ const scene=buildScene(parseBrief(ERAS_PROMPT,'game',seed));
+ assert.deepEqual(scene,buildScene(project.brief));
+ const gltf=sceneToGltf(scene);
+ assert.equal(gltf.asset.version,'2.0');
+ assert.equal(gltf.nodes.length,scene.objects.length+1);
+ assert.equal(gltf.extras.seed,seed);
+ assert.notDeepEqual(scene,buildScene(parseBrief(ERAS_PROMPT,'game',17)));
 });
 test('glTF buffers, accessor bounds and material references are valid for every scene',()=>{
  for(const prompt of ['Una esfera oro','Arquitectura blanca','Un bosque verde','Una sala neón','Un juego de conducción']){
