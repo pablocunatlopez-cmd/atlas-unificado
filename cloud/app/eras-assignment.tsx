@@ -2,6 +2,7 @@
 
 import {useEffect,useId,useRef,useState} from 'react';
 import {ERAS_BUILDERS,erasJobRequest,type ErasBuilder,type ErasTeamReport as Report} from '@/lib/studio/eras-job';
+import {ERAS_EPOCHS,type ErasEpochId} from '@/lib/studio/eras-epochs';
 import ErasTeamReport from './eras-team-report';
 import styles from './eras-demo.module.css';
 
@@ -11,7 +12,8 @@ const stages:Record<string,string>={queued:'Esperando al PC',design:'Bruna · pr
 
 export default function ErasAssignment({ready,signInPath}:{ready:boolean;signInPath:string}){
  const [idea,setIdea]=useState(''),[resident,setResident]=useState<ErasBuilder>('games-desk'),[job,setJob]=useState<Job|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
- const ideaId=useId(),builderId=useId(),alive=useRef(true),inFlight=useRef(false),generation=useRef(0),retry=useRef<{key:string;requestId:string}|null>(null);
+ const [epochId,setEpochId]=useState<ErasEpochId|''>('');
+ const ideaId=useId(),builderId=useId(),epochInputId=useId(),alive=useRef(true),inFlight=useRef(false),generation=useRef(0),retry=useRef<{key:string;requestId:string}|null>(null);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
  useEffect(()=>{
   if(!job||terminal.has(job.status)||busy)return;
@@ -38,9 +40,9 @@ export default function ErasAssignment({ready,signInPath}:{ready:boolean;signInP
   if(!ready||inFlight.current||busy||job&&!terminal.has(job.status))return;
   inFlight.current=true;setBusy(true);setError('');
   try{
-   const key=JSON.stringify([idea.trim(),resident]),requestId=retry.current?.key===key?retry.current.requestId:crypto.randomUUID();
+   const key=JSON.stringify([idea.trim(),resident,epochId]),requestId=retry.current?.key===key?retry.current.requestId:crypto.randomUUID();
    retry.current={key,requestId};
-   const payload=erasJobRequest(idea,resident,requestId);
+   const payload=erasJobRequest(idea,resident,requestId,epochId||undefined);
    const response=await fetch('/api/cloud/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
    const value=await response.json() as {jobId?:string;status?:string;error?:string};
    if(!response.ok||!value.jobId||!value.status)throw Error(value.error||'No se pudo enviar el encargo.');
@@ -61,6 +63,7 @@ export default function ErasAssignment({ready,signInPath}:{ready:boolean;signInP
   finally{inFlight.current=false;if(alive.current)setBusy(false);}
  }
  const running=!!job&&!terminal.has(job.status);
+ const epoch=ERAS_EPOCHS.find(item=>item.id===epochId);
  return <section className={styles.assignment} aria-label="Encargar un mundo ERAS">
   <h3>Encargar un mundo a un puesto</h3>
   <p>Bruna propone la forma; el puesto creativo prepara el plan; Ada lo critica y Atlas comprueba su geometría. Las tres propuestas usan el mismo Qwen, no son agentes independientes. Bruna aún no tiene avatar en la casa.</p>
@@ -68,6 +71,9 @@ export default function ErasAssignment({ready,signInPath}:{ready:boolean;signInP
   {!ready&&<p><a href={signInPath} target="_top">Inicia sesión para encargar un mundo</a>.</p>}
   <label htmlFor={builderId}>Puesto encargado</label>
   <select id={builderId} value={resident} disabled={busy||running} onChange={event=>{const builder=ERAS_BUILDERS.find(item=>item.id===event.target.value);if(builder)setResident(builder.id);}}>{ERAS_BUILDERS.map(builder=><option key={builder.id} value={builder.id}>{builder.name}</option>)}</select>
+  <label htmlFor={epochInputId}>Referencia temporal opcional</label>
+  <select id={epochInputId} value={epochId} disabled={busy||running} onChange={event=>{const selected=ERAS_EPOCHS.find(item=>item.id===event.target.value);setEpochId(selected?.id||'');}}><option value="">Sin referencia seleccionada</option>{ERAS_EPOCHS.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select>
+  {epoch&&<p>{epoch.time}. {epoch.context} <a href={epoch.url} target="_blank" rel="noopener noreferrer">{epoch.source}</a>. La referencia se envía al equipo; no se consulta automáticamente ni verifica el resultado, que sigue siendo simbólico.</p>}
   <label htmlFor={ideaId}>Qué quieres crear</label>
   <textarea id={ideaId} maxLength={3000} value={idea} disabled={busy||running} onChange={event=>setIdea(event.target.value)} rows={3}/>
   <div className={styles.actions}><button type="button" disabled={!ready||busy||running||!idea.trim()} onClick={()=>void start()}>Enviar encargo a Qwen</button>{running&&<button type="button" disabled={busy} onClick={()=>void cancel()}>Cancelar encargo</button>}</div>
