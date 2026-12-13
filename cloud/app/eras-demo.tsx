@@ -4,6 +4,7 @@ import {useEffect,useId,useRef,useState} from 'react';
 import {ERAS_PROMPT,parseErasSeed} from '@/lib/studio/eras';
 import {ERAS_TEAM} from '@/lib/studio/eras-team';
 import ErasAssignment from './eras-assignment';
+import ErasPhysics from './eras-physics';
 import styles from './eras-demo.module.css';
 
 export default function ErasDemo({onVisitResident,assignment}:{onVisitResident?:(id:string)=>void;assignment?:{ready:boolean;signInPath:string}}={}){
@@ -42,6 +43,7 @@ export default function ErasDemo({onVisitResident,assignment}:{onVisitResident?:
    <p>El glTF contiene la geometría, no los controles ni la lógica del juego. Importar los cambios a Atlas todavía no está disponible.</p>
   </>}
   {error&&<p role="alert">{error}</p>}
+  <ErasPhysics/>
   <details className={styles.team}>
    <summary>Equipo y funciones de ERAS</summary>
    <p>Los puestos existentes reflejan procesos compartidos, no trabajadores independientes. En un encargo, Bruna propone un concepto, Talo o Zuri preparan el plan y Ada lo critica con el mismo Qwen. Los demás roles aún no participan automáticamente.</p>
