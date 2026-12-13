@@ -16,6 +16,7 @@ import {LIA_IDENTITY} from '../public/house/lia-identity.js';
 import {RESIDENTS,WORKSTATIONS,residentById,processForResident} from '../public/house/residents.js';
 import {houseProcessSnapshot,TELEMETRY_FRESH_MS} from '../public/house/process-state.js';
 import {readCreativePreview} from './experience-creative-preview';
+import ErasDemo from './eras-demo';
 
 type ResidentRecord={id:string;room:HouseRoom;name:string;role:string;archetype:string;processIds:string[];cosmetic:boolean;activePhases?:string[]};
 type HouseResident=ResidentRecord&{status?:string;statusTone?:'idle'|'running'|'passed'|'failed'|'waiting'};
@@ -50,7 +51,7 @@ export default function AtlasHouse({signedIn,displayName,signInPath}:Props){
   const[charterOpen,setCharterOpen]=useState(false);
   const[spiralOpen,setSpiralOpen]=useState(false);
   const residentsPanel=useRef<HTMLElement>(null),residentsToggle=useRef<HTMLButtonElement>(null),charterDialog=useRef<HTMLDialogElement>(null);
-  const[room,setRoom]=useState<HouseRoom>('salon'),[entered,setEntered]=useState(false),[workspace,setWorkspace]=useState<HouseRoom|null>(null),[menu,setMenu]=useState(false),[api,setApi]=useState<HouseAPI|null>(null),[performance,setPerformance]=useState<HousePerformance|undefined>(undefined),[sceneError,setSceneError]=useState(''),[capturing,setCapturing]=useState(false),[hudHidden,setHudHidden]=useState(false);
+  const[room,setRoom]=useState<HouseRoom>('salon'),[entered,setEntered]=useState(false),[workspace,setWorkspace]=useState<HouseRoom|'eras'|null>(null),[menu,setMenu]=useState(false),[api,setApi]=useState<HouseAPI|null>(null),[performance,setPerformance]=useState<HousePerformance|undefined>(undefined),[sceneError,setSceneError]=useState(''),[capturing,setCapturing]=useState(false),[hudHidden,setHudHidden]=useState(false);
   const dialog=useRef<HTMLDialogElement>(null),closeButton=useRef<HTMLButtonElement>(null),previousFocus=useRef<HTMLElement|null>(null),lastRequested=useRef<HouseRoom|null>(null),pollBusy=useRef(false),roomNavigation=useRef<HTMLElement|null>(null);
   const active=rooms[room],ActiveIcon=active.icon;
   const triad=LIA_IDENTITY.vertices.map(vertex=>({name:vertex.domain,role:`${vertex.component} · ${vertex.meaning}`}));
@@ -86,6 +87,7 @@ export default function AtlasHouse({signedIn,displayName,signInPath}:Props){
   const ready=useCallback((value:HouseAPI)=>{setApi(value);setSceneError('');if(lastRequested.current)value.teleport(lastRequested.current);},[]);
   const walk=useCallback((next:HouseRoom)=>{setRoomDetailsOpen(false);setEntered(true);setRoom(next);setSelectedResident(null);setResidentsOpen(false);setMenu(false);lastRequested.current=next;api?.teleport(next);},[api]);
   const open=useCallback((next:HouseRoom)=>{setRoomDetailsOpen(false);setRoom(next);setEntered(true);setMenu(false);previousFocus.current=document.activeElement instanceof HTMLElement?document.activeElement:null;setWorkspace(next);},[]);
+  const openOracle=()=>{previousFocus.current=document.activeElement instanceof HTMLElement?document.activeElement:null;setWorkspace('eras');};
   const close=useCallback(()=>setWorkspace(null),[]);
   const deepLinkHandled=useRef(false);
   useEffect(()=>{if(deepLinkHandled.current||!api)return;deepLinkHandled.current=true;const timer=setTimeout(()=>{const requested=new URLSearchParams(location.search).get('room');if(requested&&Object.hasOwn(rooms,requested)){const next=requested as HouseRoom;lastRequested.current=next;api.teleport(next);setRoom(next);setEntered(true);}},0);return()=>clearTimeout(timer);},[api]);
@@ -168,6 +170,7 @@ export default function AtlasHouse({signedIn,displayName,signInPath}:Props){
     <p>{entered?(selectedPerson?.role||active.description):'Lía es la inteligencia conversacional de Atlas. La casa representa su mundo mental, lo observable y aquello que todavía no puede ver o saber.'}</p>
     {entered&&selectedPerson&&<div className={styles.residentMemory} aria-live="polite"><span>MEMORIA OBSERVADA</span>{memoryError?<p>{memoryError}</p>:selectedPerson.processIds.length===0?<p>Este puesto no tiene un proceso asignado; no se inventan recuerdos.</p>:residentMemories.length===0?<p>Sin resultados terminales registrados todavía.</p>:<ul>{residentMemories.slice(0,3).map(memory=><li key={memory.id}><p>{memory.text}</p><small>{new Date(memory.at).toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short',timeZone:'UTC'})} UTC</small></li>)}</ul>}<small>Observaciones automáticas desde telemetría fresca del coordinador. No acreditan aprendizaje, verificación independiente ni consciencia.</small>{signedIn&&!memoryError&&!selectedPerson.cosmetic&&<p><a href={'/chat/?resident='+encodeURIComponent(selectedPerson.id)}>Preparar pregunta sobre este habitante</a><small> En el chat podrás decidir si incluyes observaciones; no se enviará nada automáticamente.</small></p>}</div>}
     {!entered?<button className={styles.enter} type="button" onClick={()=>walk('salon')}>Entrar en la casa <ArrowUpRight size={15}/></button>:<button className={styles.overview} type="button" onClick={overview}>Volver a la visión general</button>}
+    <button className={styles.overview} type="button" onClick={openOracle}>Abrir oráculo ERAS</button>
     {entered&&<button className={styles.detailsToggle} type="button" aria-expanded={roomDetailsOpen} aria-controls="atlas-house-room-details" onClick={()=>setRoomDetailsOpen(value=>!value)}>{roomDetailsOpen?'Cerrar detalles':'Ver detalles'}</button>}
     <div className={styles.roomDetails} id="atlas-house-room-details" data-expanded={roomDetailsOpen}>
      <div className={styles.roomFoot}><i/>{sceneError?'3D no disponible en este navegador':api?'Entorno 3D en tiempo real':'Preparando el entorno…'}{performance&&performance.fps>0&&<span>{Math.round(performance.fps)} FPS</span>}</div>
@@ -184,7 +187,7 @@ export default function AtlasHouse({signedIn,displayName,signInPath}:Props){
     {HOUSE_ROOMS.map(({id})=>{const meta=rooms[id];const Icon=meta.icon;return <button key={id} type="button" data-room={id} className={room===id?styles.roomActive:undefined} onClick={()=>walk(id)} aria-current={room===id?'true':undefined}><Icon size={15}/><span>{meta.short}</span></button>;})}
    </nav>
 
-   <aside ref={residentsPanel} id="atlas-house-residents" className={`${styles.residentsPanel} ${residentsOpen?styles.residentsOpen:''}`} tabIndex={-1} aria-label="Habitantes de Lía">
+   <aside ref={residentsPanel} id="atlas-house-residents" className={`${styles.residentsPanel} ${residentsOpen?styles.residentsOpen:''}`} hidden={!residentsOpen} tabIndex={-1} aria-label="Habitantes de Lía">
     <div className={styles.residentsHead}><strong>Habitantes</strong><button type="button" onClick={()=>setResidentsOpen(false)} aria-label="Cerrar panel de habitantes"><X size={16}/></button></div>
     <ul className={styles.residentsList}>{residentRuntime.map(person=><li key={person.id}><button type="button" onClick={()=>visitResident(person.id)} data-tone={person.statusTone}><span>{person.name}</span><small>{person.role}</small><em>{person.status}</em></button></li>)}</ul>
     <button type="button" className={styles.evolutionLink} onClick={visitEvolution}>Carta de evolución de Lía</button>
@@ -195,7 +198,8 @@ export default function AtlasHouse({signedIn,displayName,signInPath}:Props){
    {notice&&<div className={styles.notice} role="status">{notice}</div>}
 
    <dialog ref={dialog} className={styles.workspace} aria-labelledby="atlas-house-workspace-title" onCancel={event=>{event.preventDefault();close();}} onClick={event=>{if(event.target===event.currentTarget)close();}}>
-    {workspace&&<><div className={styles.workspaceHeader}><div><span>ATLAS / {rooms[workspace].short.toUpperCase()}</span><h2 id="atlas-house-workspace-title">{rooms[workspace].title}</h2></div><button type="button" className={styles.closeWorkspace} onClick={close} aria-label="Cerrar espacio"> <X size={16}/> </button></div>
+    {workspace&&<><div className={styles.workspaceHeader}><div><span>ATLAS / {workspace==='eras'?'ERAS':rooms[workspace].short.toUpperCase()}</span><h2 id="atlas-house-workspace-title">{workspace==='eras'?'Oráculo de ERAS':rooms[workspace].title}</h2></div><button ref={closeButton} type="button" className={styles.closeWorkspace} onClick={close} aria-label="Cerrar espacio"> <X size={16}/> </button></div>
+     {workspace==='eras'&&<div className={styles.oraclePanel}><ErasDemo onVisitResident={visitResident} assignment={{ready:signedIn,signInPath}}/></div>}
      {workspace==='salon'&&<iframe className={styles.chatFrame} title="Conversar con Atlas" src="/chat/" allow="clipboard-write"/>}
      {workspace==='music'&&<MusicStudio/>}
      {(workspace==='lab'||workspace==='games')&&<WorldWorkshop mode={workspace==='lab'?'3d':'game'} ready={signedIn}/>} 

@@ -26,6 +26,7 @@ La seguridad, la dignidad y el consentimiento humano van antes que cualquier mej
 | Casa 3D | **Existe** | Diez salas, 24 habitantes y telemetría reciente. Es un entorno simbólico, no un cuerpo físico. |
 | Memoria | **Parcial** | Memoria personal con ámbitos cerrados y observaciones autónomas acotadas. No es memoria autobiográfica ni aprendizaje de pesos. |
 | Diseño 3D | **Parcial** | Genera y exporta geometría glTF y HTML. También exporta STL en milímetros con un informe topológico, pero no una certificación de fabricación. |
+| Boceto de avatar | **Parcial** | El taller permite ajustar un dibujo frontal 2D, guardar sus medidas como JSON local y exportar un prototipo glTF de cajas 3D separadas. No genera CAD, articulaciones ni STL del avatar. |
 | Validación STL | **Parcial** | Exporta ASCII STL en milímetros y revisa cierre topológico, triángulos degenerados, grosor local, solapamientos y cuerpos separados. No valida materiales, resistencia ni un laminador. |
 | Música estéreo | **Parcial** | Secuenciador Web Audio de cuatro pistas, piano sintetizado y WAV estéreo. |
 | Música 3D / espacial | **Investigación** | Requiere posiciones, mezcla espacial, escucha y exportación verificables. No está implementada. |

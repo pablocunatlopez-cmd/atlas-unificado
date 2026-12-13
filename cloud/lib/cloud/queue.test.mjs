@@ -584,6 +584,20 @@ test('a character-bound action records its authorized process and result referen
  assert.deepEqual(execution.residentAction,saved.result.residentAction);
  assert.equal(calls.length,1);
 });
+test('ERAS game assignments bind either creative resident to the owned saved project',async t=>{
+ for(const residentId of ['games-desk','games-maquette'])await t.test(residentId,async t=>{
+  const {queue}=fixture(t,{compileCreative:compiler([])});
+  const accepted=await queue.enqueue('owner',next('ERAS: crea un mundo',{kind:'game',worldResidentId:residentId}));
+  const {job}=await queue.claim(bridge);
+  assert.equal(job.parameters.worldContext.residentId,residentId);
+  await queue.complete({jobId:job.id,leaseToken:job.leaseToken,result:{...result,creative:{plan:{...creativePlan('game'),variant:'eras'}}}});
+  const saved=await queue.getJob('owner',accepted.jobId);
+  assert.equal(saved.result.creative.plan.variant,'eras');
+  assert.equal(saved.result.residentAction.residentId,residentId);
+  assert.equal(saved.result.residentAction.outcomeReference,saved.result.creative.projectId);
+  await assert.rejects(queue.getJob('another-user',job.id),error=>error.status===404);
+ });
+});
 test('video parameters are bounded, request ids bind parameters and completed artifacts bind exactly to the job',async t=>{
  const {queue,sqlite}=fixture(t);
  for(const parameters of [{frames:18},{steps:4},{steps:31},{steps:5.5}])await assert.rejects(queue.enqueue('pablo',next('Vídeo',{kind:'video',parameters})),error=>error.status===400);
