@@ -91,6 +91,29 @@ test('ERAS seeds are bounded and its Blender export matches the chosen world',()
  assert.equal(gltf.extras.seed,seed);
  assert.notDeepEqual(scene,buildScene(parseBrief(ERAS_PROMPT,'game',17)));
 });
+test('new ERAS worlds apply gravity to jumps, land, pause and reset without changing other games',()=>{
+ function run(prompt:string){
+  const p=generateProject(prompt,'game',{seed:17}),callbacks:((time:number)=>void)[]=[],events:Record<string,(event:unknown)=>void>={},camera:number[][]=[];
+  const gl=new Proxy({createShader:()=>({}),createProgram:()=>({}),getShaderParameter:()=>true,getProgramParameter:()=>true,getUniformLocation:(_:unknown,key:string)=>key,uniform3fv:(key:string,value:number[])=>{if(key==='camera')camera.push([...value]);}}, {get:(object,key)=>key in object?Reflect.get(object,key):typeof key==='string'&&key.toUpperCase()===key?0:()=>{}});
+  const hud={textContent:'',hidden:false},status={textContent:'',classList:{add:()=>{},remove:()=>{}}},canvas={getContext:()=>gl,getBoundingClientRect:()=>({width:320,height:210}),addEventListener:()=>{},focus:()=>{}};
+  const controls={appendChild:()=>{}},button={type:'',textContent:'',style:{gridColumn:''},setAttribute:()=>{},addEventListener:(key:string,fn:(event:unknown)=>void)=>events['button:'+key]=fn};
+  const parent={postMessage:()=>{}},window={addEventListener:(key:string,fn:(event:unknown)=>void)=>events['window:'+key]=fn};
+  const document={querySelector:(q:string)=>q==='canvas'?canvas:q==='[data-status]'?status:q==='[data-hud]'?hud:q==='.controls'?controls:null,querySelectorAll:()=>[],createElement:()=>button,addEventListener:(key:string,fn:(event:unknown)=>void)=>events[key]=fn};
+  new Script(scriptOf(p.code)).runInContext(createContext({document,window,parent,requestAnimationFrame:(callback:(time:number)=>void)=>callbacks.push(callback),structuredClone,devicePixelRatio:1,Float32Array,Set,Math}));
+  let time=0;const frame=()=>{const cb=callbacks.shift();assert.ok(cb);time+=16;cb(time);};
+  return {events,camera,parent,frame,button};
+ }
+ const value=run('ERAS: videojuego de exploración');value.frame();
+ value.events.keydown({key:' ',preventDefault:()=>{}});for(let i=0;i<32;i++)value.frame();
+ assert.ok(Math.abs(value.camera.at(-1)![1]-(1.65+25/(2*9.80665)))<0.002,'apex follows standard gravity');
+ value.events.keydown({key:' ',preventDefault:()=>{}});for(let i=0;i<40;i++)value.frame();
+ assert.equal(value.camera.at(-1)![1],1.65,'landing clamps to the ground without repeat jumps');
+ value.events.keyup({key:' '});value.events['button:click']({});for(let i=0;i<10;i++)value.frame();
+ const height=value.camera.at(-1)![1];assert.ok(height>1.65);
+ value.events['window:message']({source:value.parent,data:{type:'atlas:pause',value:true}});for(let i=0;i<10;i++)value.frame();assert.equal(value.camera.at(-1)![1],height);
+ value.events['window:message']({source:value.parent,data:{type:'atlas:pause',value:false}});value.events.keydown({key:'r',preventDefault:()=>{}});value.frame();assert.equal(value.camera.at(-1)![1],1.65);
+ const other=run('Un juego de exploración');other.frame();other.events.keydown({key:' ',preventDefault:()=>{}});for(let i=0;i<32;i++)other.frame();assert.equal(other.camera.at(-1)![1],1.65);assert.equal(other.events['button:click'],undefined);
+});
 test('glTF buffers, accessor bounds and material references are valid for every scene',()=>{
  for(const prompt of ['Una esfera oro','Arquitectura blanca','Un bosque verde','Una sala neón','Un juego de conducción']){
   const g=sceneToGltf(buildScene(parseBrief(prompt,prompt.includes('juego')?'game':'3d',19)));assert.equal(g.asset.version,'2.0');const bytes=Buffer.from(g.buffers[0].uri.split(',')[1],'base64');assert.equal(bytes.length,g.buffers[0].byteLength);
