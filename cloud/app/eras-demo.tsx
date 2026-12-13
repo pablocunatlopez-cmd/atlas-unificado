@@ -3,9 +3,10 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import {ERAS_PROMPT,parseErasSeed} from '@/lib/studio/eras';
 import {ERAS_TEAM} from '@/lib/studio/eras-team';
+import ErasAssignment from './eras-assignment';
 import styles from './eras-demo.module.css';
 
-export default function ErasDemo({onVisitResident}:{onVisitResident?:(id:string)=>void}={}){
+export default function ErasDemo({onVisitResident,assignment}:{onVisitResident?:(id:string)=>void;assignment?:{ready:boolean;signInPath:string}}={}){
  const [preview,setPreview]=useState(''),[error,setError]=useState(''),[seed,setSeed]=useState('17'),[activeSeed,setActiveSeed]=useState<number|null>(null);
  const seedId=useId();
  const alive=useRef(true);
@@ -43,7 +44,7 @@ export default function ErasDemo({onVisitResident}:{onVisitResident?:(id:string)
   {error&&<p role="alert">{error}</p>}
   <details className={styles.team}>
    <summary>Equipo y funciones de ERAS</summary>
-   <p>Mapa de responsabilidades propuesto para este proyecto: abrir el oráculo no asigna tareas ni inicia agentes. Los puestos existentes reflejan procesos compartidos, no trabajadores independientes.</p>
+   <p>Mapa de responsabilidades propuesto para este proyecto. Los puestos existentes reflejan procesos compartidos, no trabajadores independientes; solo Talo y Zuri pueden recibir el encargo creativo de esta pantalla.</p>
    <ul>{ERAS_TEAM.map(role=>{const residentId=role.residentId;return <li key={role.id}>
     <strong>{role.name}</strong> <span>· {role.status}</span>
     <p>{role.responsibility} {role.deliverable}</p>
@@ -51,5 +52,6 @@ export default function ErasDemo({onVisitResident}:{onVisitResident?:(id:string)
    </li>;})}</ul>
    <p>Blender, WebGL y posibles tecnologías futuras son herramientas para crear, no personajes. No hay control de Blender ni renderer Vulkan integrado.</p>
   </details>
+  {assignment&&<ErasAssignment {...assignment}/>}
  </section>;
 }
