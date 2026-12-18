@@ -37,7 +37,7 @@ export default function ErasDemo({onVisitResident,assignment}:{onVisitResident?:
   <p>Recorre pasado, presente y un futuro posible. Son escenarios simbólicos: no reconstruyen hechos ni predicen el futuro. No necesitan cuenta ni Qwen.</p>
   {!preview&&<><label htmlFor={seedId}>Semilla del mundo</label><input id={seedId} inputMode="numeric" value={seed} onChange={event=>setSeed(event.target.value)} maxLength={10}/><p>La misma semilla reproduce el escenario. Las variantes son geométricas y no se guardan automáticamente.</p></>}
   {!preview?<button type="button" onClick={()=>void open()}>Jugar demo ERAS</button>:<>
-   <p>Mundo {activeSeed} · la cámara representa tu recorrido.</p>
+   <p>Mundo {activeSeed} · la cámara representa tu recorrido. Salta con Espacio o con el botón: el salto usa gravedad terrestre y contacto con el suelo plano, sin simular colisiones verticales con objetos.</p>
    <iframe className={styles.preview} title="Demo ERAS: recorrido temporal simbólico" sandbox="allow-scripts" srcDoc={preview}/>
    <div className={styles.actions}><button type="button" onClick={()=>setPreview('')}>Elegir otro mundo</button><button type="button" onClick={()=>void exportScene()}>Descargar escena para Blender (.gltf)</button></div>
    <p>El glTF contiene la geometría, no los controles ni la lógica del juego. Importar los cambios a Atlas todavía no está disponible.</p>

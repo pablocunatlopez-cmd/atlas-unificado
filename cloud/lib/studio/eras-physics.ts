@@ -1,7 +1,7 @@
 const AU=149597870700;
 const SOLAR_MU=1.3271244004127942e20;
 const DAY=86400;
-const G=9.80665;
+export const EARTH_GRAVITY=9.80665;
 const H0=67.4*1000/3.085677581491367e22;
 const OMEGA_M=0.315,OMEGA_R=0.00009,OMEGA_L=1-OMEGA_M-OMEGA_R;
 const GYR=365.25*DAY*1e9;
@@ -42,11 +42,11 @@ export function terrainFlight(speed:number,slope:number){
  bounded(speed,0,50,'Velocidad horizontal');
  bounded(slope,-0.3,0.3,'Pendiente');
  const height=10,verticalSpeed=5,relativeSpeed=verticalSpeed-slope*speed;
- const impactSeconds=(relativeSpeed+Math.sqrt(relativeSpeed**2+2*G*height))/G;
+ const impactSeconds=(relativeSpeed+Math.sqrt(relativeSpeed**2+2*EARTH_GRAVITY*height))/EARTH_GRAVITY;
  function sample(seconds:number){
   bounded(seconds,0,impactSeconds,'Tiempo de vuelo');
   const x=speed*seconds;
-  return {x,y:height+verticalSpeed*seconds-G*seconds**2/2,ground:slope*x};
+  return {x,y:height+verticalSpeed*seconds-EARTH_GRAVITY*seconds**2/2,ground:slope*x};
  }
  return {impactSeconds,impact:sample(impactSeconds),sample};
 }
