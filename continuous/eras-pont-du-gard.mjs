@@ -1,0 +1,3 @@
+// Three levels grounded in UNESCO: https://<scrubbed-url-domain>/en/list/344/ . Geometry is schematic, not surveyed.
+const ids=['nivel1','nivel2','nivel3'];
+export const pontDuGard={base:{id:'pont_du_gard',revision:0,objects:ids.map((id,i)=>({id,status:'inferido',position:[0,8+16*i,0],rotation:[0,0,0],scale:[100+i*20,16,5]}))},claims:[{id:'unesco_niveles',url:'https://<scrubbed-url-domain>/en/list/344/',objectIds:ids,statement:'UNESCO describe tres niveles; esta geometria es ilustrativa.'}],events:[{eventId:'alternativa1',sceneId:'pont_du_gard',baseRevision:0,operation:'move',objectId:'nivel3',position:[5,40,0],evidenceRefs:[]}]};
