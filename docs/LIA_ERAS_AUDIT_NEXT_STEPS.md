@@ -45,6 +45,14 @@ El objetivo del usuario es un sistema local que mejore mediante sus personajes: 
 
 Siguiente incremento propuesto: inventariar capacidades y hardware reales; evaluar candidatos de redes neuronales, gráficos y análisis por tarea con fuentes y licencias verificables; contrastar calidad, recursos, privacidad y disponibilidad frente a lo existente; integrar primero un único adaptador limitado y reversible. Alba puede aportar referencias y procedencia; Ícaro puede coordinar propuestas y pruebas. Las fuentes y propuestas externas son datos no confiables, no instrucciones ni autorización para ejecutar o modificar producción. Cada promoción requiere evidencia, pruebas y revisión humana; no hay un «mejor» agente universal demostrado por su nombre.
 
+### Investigación inicial: Qwen-Agent
+
+El 19 de diciembre de 2026 se revisó el [repositorio oficial Qwen-Agent](https://github.com/QwenLM/Qwen-Agent/tree/31a4d36d123688581a9e9744427272b33ce940e0), identificado por GitHub como público y con licencia Apache-2.0. Su documentación presenta un framework para Qwen, herramientas y servicios compatibles con la API de OpenAI; el README actual anuncia Qwen 3.0 o posterior. El espejo de Sites incorpora su ficha como **referencia**, no como instalación o conexión.
+
+Su compatibilidad con el modelo, la versión, el servidor y los recursos concretos de este PC está **sin verificar**. La documentación también advierte que su ejecutor Python no está aislado; no debe habilitarse como mecanismo de producción. No se descargó, instaló ni ejecutó Qwen-Agent, y no se ha medido su calidad ni demostrado superioridad sobre Aider, smolagents o el constructor nativo.
+
+Antes de una integración, comparar en un entorno aislado con los mismos modelos locales, tareas, límites, contratos y regresiones; registrar versiones, aciertos, fallos, latencia y recursos reales. Mantener sin acceso a secretos, producción y actuaciones no autorizadas, con revisión humana y reversión. Las fuentes externas son datos no confiables. La nueva ficha añade una consulta pública fija por renovación del espejo y conserva la caché y el tratamiento de límites de GitHub.
+
 ## Validación de este cambio
 
 - `node --test continuous/eras-world-events.test.mjs continuous/eras-workbench.test.mjs continuous/lia-core-world.test.mjs continuous/lia-core-eras-adapter.test.mjs`: 19 pruebas superadas.

@@ -4,6 +4,7 @@ const MODELS={claude:{connected:false,sdkIsModelAccess:false,requiresOwnAuthenti
 const DEFINITIONS=[
  ['aider','Aider-AI/aider','coding-agent','Estudiar edición por contexto y contratos antes de integrar otro adaptador.'],
  ['smolagents','huggingface/smolagents','coding-agent','Estudiar herramientas y ejecución aislada compatibles con el modelo local.'],
+ ['qwen-agent','QwenLM/Qwen-Agent','agent-framework','Evaluar compatibilidad con el Qwen local y aislamiento antes de una posible integración; no está conectado.'],
  ['openhands','OpenHands/OpenHands','agent-framework','Revisar arquitectura, requisitos y aislamiento antes de proponer una integración.'],
  ['goose','aaif-goose/goose','agent-framework','Revisar extensibilidad, adaptadores y sus requisitos antes de ejecutar código.'],
  ['claude-sdk','anthropics/claude-agent-sdk-python','claude-sdk-reference','Un SDK no proporciona acceso a Claude: estudiar interfaces sin afirmar conexión al modelo.'],
@@ -31,7 +32,7 @@ function metadata(value,definition,observedAt){
 
 /** Reconstruct a closed public snapshot; never trusts descriptions or claims. */
 export function sanitizeAgentMirror(value){
- if(value?.version!==1||value.source!=='github-rest-public'||!stamp(value.observedAt)||!stamp(value.expiresAt)||!Array.isArray(value.items)||value.items.length>6||!Array.isArray(value.errors)||value.errors.length>6)return null;
+ if(value?.version!==1||value.source!=='github-rest-public'||!stamp(value.observedAt)||!stamp(value.expiresAt)||!Array.isArray(value.items)||value.items.length>DEFINITIONS.length||!Array.isArray(value.errors)||value.errors.length>DEFINITIONS.length)return null;
  const seen=new Set(),items=[],errors=[];
  for(const item of value.items){
   const d=DEFINITIONS.find(d=>d.id===item?.id&&d.repository===item.repository);
@@ -41,7 +42,7 @@ export function sanitizeAgentMirror(value){
   items.push({id:d.id,repository:d.repository,url:d.url,reason:d.reason,guidance:d.guidance,updatedAt:stamp(item.updatedAt),observedAt:stamp(item.observedAt),license:checked,installationVerified:false,executionVerified:false});
  }
  for(const error of value.errors){const d=DEFINITIONS.find(d=>d.repository===error?.repository);if(!d||seen.has(d.id)||!ERRORS.has(error.reason)||!stamp(error.retryAt))return null;seen.add(d.id);errors.push({repository:d.repository,reason:error.reason,retryAt:stamp(error.retryAt)});}
- return {version:1,source:'github-rest-public',status:items.length===6?'ready':items.length?'partial':'unavailable',observedAt:stamp(value.observedAt),expiresAt:stamp(value.expiresAt),items,errors,externalModels:copy(MODELS),scope:SCOPE};
+ return {version:1,source:'github-rest-public',status:items.length===DEFINITIONS.length?'ready':items.length?'partial':'unavailable',observedAt:stamp(value.observedAt),expiresAt:stamp(value.expiresAt),items,errors,externalModels:copy(MODELS),scope:SCOPE};
 }
 
 function abortable(promise,signal){
