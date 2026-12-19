@@ -53,6 +53,12 @@ Su compatibilidad con el modelo, la versión, el servidor y los recursos concret
 
 Antes de una integración, comparar en un entorno aislado con los mismos modelos locales, tareas, límites, contratos y regresiones; registrar versiones, aciertos, fallos, latencia y recursos reales. Mantener sin acceso a secretos, producción y actuaciones no autorizadas, con revisión humana y reversión. Las fuentes externas son datos no confiables. La nueva ficha añade una consulta pública fija por renovación del espejo y conserva la caché y el tratamiento de límites de GitHub.
 
+### Incremento de registro de capacidades
+
+El núcleo de LÍA CORE conserva ahora, además del identificador, sala y estado, una ficha acotada de función, herramienta asociada, permisos, identificadores de evidencia, última revisión y limitaciones conocidas. Los campos son copiados y congelados. Esta mejora no convierte una declaración en operativa: la operación sigue exigiendo evidencia verificada por el host servidor y el adaptador ERAS separa el inventario de los campos internos del nodo gráfico.
+
+Las entradas de catálogo inválidas, permisos y herramientas malformadas, identificadores de evidencia, fechas negativas y limitaciones vacías son rechazadas. Las pruebas comprobadas incluyen aislamiento de propietario, congelación de resultados y conservación de la ficha al proyectar el mundo cognitivo.
+
 ## Validación de este cambio
 
 - `node --test continuous/eras-world-events.test.mjs continuous/eras-workbench.test.mjs continuous/lia-core-world.test.mjs continuous/lia-core-eras-adapter.test.mjs`: 19 pruebas superadas.

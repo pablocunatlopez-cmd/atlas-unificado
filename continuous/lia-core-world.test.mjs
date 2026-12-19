@@ -77,3 +77,32 @@ test('copia entradas y congela resultados anidados',()=>{
  assert.ok(!JSON.stringify(p).includes('owner'));
  assert.ok(!JSON.stringify(p).includes('source'));
 });
+
+test('registra ficha verificable de capacidades sin declarar operativas',()=>{
+ const catalog=[{
+  id:'memoria',
+  room:'biblioteca',
+  status:'experimental',
+  functionName:'Conservar observaciones autorizadas',
+  toolId:'memory_store',
+  permissions:['memory_read','memory_write'],
+  evidenceIds:['evidencia1'],
+  lastCheckedAt:900,
+  limitations:['Retencion limitada al usuario']
+ }];
+ const host=createLiaCoreHost({now:()=>1000});
+ const core=host.createCore({owner:'usuario1',capabilities:catalog});
+ const p=project(core);
+ assert.deepEqual(p.markers[0],{
+  id:'memoria',room:'biblioteca',status:'experimental',
+  functionName:'Conservar observaciones autorizadas',toolId:'memory_store',
+  permissions:['memory_read','memory_write'],evidenceIds:['evidencia1'],
+  lastCheckedAt:900,limitations:['Retencion limitada al usuario']
+ });
+ assert.throws(()=>host.createCore({owner:'usuario1',capabilities:[{...catalog[0],toolId:'bad tool'}]}),/invalid_capability/);
+ assert.throws(()=>host.createCore({owner:'usuario1',capabilities:[{...catalog[0],permissions:['bad tool']}]}),/invalid_capability/);
+ assert.throws(()=>host.createCore({owner:'usuario1',capabilities:[{...catalog[0],limitations:['']}]}),/invalid_capability/);
+ assert.throws(()=>host.createCore({owner:'usuario1',capabilities:[{...catalog[0],lastCheckedAt:-1}]}),/invalid_capability/);
+ catalog[0].functionName='Modificado fuera';
+ assert.equal(project(core).markers[0].functionName,'Conservar observaciones autorizadas');
+});
