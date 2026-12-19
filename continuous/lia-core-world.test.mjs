@@ -59,6 +59,8 @@ test('revisiones reflejan secuencias estables, no cantidad de eventos',()=>{
  assert.throws(()=>host.createCore(input([event,{...next,seq:7}])));
  assert.throws(()=>host.createCore(input([event,{...next,id:event.id}])));
  assert.throws(()=>host.createCore({...input(),capabilities:[...capabilities,capabilities[0]]}));
+ assert.throws(()=>host.createCore({...input(),capabilities:[{...capabilities[0],room:'otra'}]}));
+ assert.throws(()=>host.createCore({...input(),capabilities:[{...capabilities[0],id:'a'.repeat(61)}]}));
 });
 
 test('copia entradas y congela resultados anidados',()=>{

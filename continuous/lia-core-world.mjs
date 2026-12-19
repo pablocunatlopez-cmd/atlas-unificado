@@ -1,5 +1,6 @@
 const states=new Set(['operativa','experimental','simulada','no_implementada','desconocida']);
 const labels=new Set(['HECHO','INFERENCIA','HIPOTESIS','METAFORA','REFUTADO','DESCONOCIDO']);
+const rooms=new Set(['biblioteca','taller','tribunal']);
 const id=x=>typeof x==='string'&&/^[a-z][a-z0-9_-]{0,63}$/.test(x);
 const cores=new WeakMap();
 const freeze=x=>{
@@ -15,7 +16,7 @@ export function createLiaCoreHost({verifyEvidence=()=>false,now=Date.now,maxHear
   if(!id(owner)||!Array.isArray(capabilities)||capabilities.length>200||!Array.isArray(events)||events.length>5000)throw Error('invalid_input');
   const catalog=new Map();
   for(const c of capabilities){
-   if(!c||!id(c.id)||catalog.has(c.id)||!states.has(c.status)||c.status==='operativa'||!id(c.room))throw Error('invalid_capability');
+   if(!c||!id(c.id)||c.id.length>60||catalog.has(c.id)||!states.has(c.status)||c.status==='operativa'||!rooms.has(c.room))throw Error('invalid_capability');
    catalog.set(c.id,{id:c.id,room:c.room,status:c.status});
   }
   const seen=new Set(),timeline=[];let last=0;
