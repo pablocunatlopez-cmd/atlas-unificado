@@ -1,17 +1,58 @@
 const states=new Set(['operativa','experimental','simulada','no_implementada','desconocida']);
 const labels=new Set(['HECHO','INFERENCIA','HIPOTESIS','METAFORA','REFUTADO','DESCONOCIDO']);
+const rooms=new Set(['biblioteca','taller','tribunal']);
 const id=x=>typeof x==='string'&&/^[a-z][a-z0-9_-]{0,63}$/.test(x);
-export function createLiaCore({capabilities,events=[]}){
- if(!Array.isArray(capabilities)||capabilities.length>200||!Array.isArray(events)||events.length>5000)throw Error('invalid_input');
- const catalog=new Map();for(const c of capabilities){if(!c||!id(c.id)||catalog.has(c.id)||!states.has(c.status)||!id(c.room))throw Error('invalid_capability');catalog.set(c.id,{id:c.id,room:c.room,status:c.status});}
- const seen=new Set();let last=-1;const timeline=[];
- for(const e of events){if(!e||!id(e.id)||seen.has(e.id)||!Number.isSafeInteger(e.seq)||e.seq<=last||!catalog.has(e.capabilityId)||!states.has(e.status)||!labels.has(e.knowledgeLabel)||!id(e.source)||!id(e.owner))throw Error('invalid_event');if(e.status==='operativa'&&e.source!=='verified_test')throw Error('unverified_operational_claim');seen.add(e.id);last=e.seq;catalog.get(e.capabilityId).status=e.status;timeline.push({id:e.id,seq:e.seq,capabilityId:e.capabilityId,status:e.status,knowledgeLabel:e.knowledgeLabel,source:e.source,owner:e.owner});}
- return {revision:timeline.length,capabilities:[...catalog.values()],events:timeline};
+const cores=new WeakMap();
+const freeze=x=>{
+ if(x&&typeof x==='object'){for(const value of Object.values(x))freeze(value);Object.freeze(x);}
+ return x;
+};
+
+// Only server-owned code may configure this host and its evidence verifier.
+export function createLiaCoreHost({verifyEvidence=()=>false,now=Date.now,maxHeartbeatAgeMs=60000}={}){
+ if(typeof verifyEvidence!=='function'||typeof now!=='function'||!Number.isSafeInteger(maxHeartbeatAgeMs)||maxHeartbeatAgeMs<0)throw Error('invalid_host');
+ const clock=()=>{const t=now();if(!Number.isSafeInteger(t)||t<0)throw Error('invalid_clock');return t;};
+ return Object.freeze({createCore({owner,capabilities,events=[]}={}){
+  if(!id(owner)||!Array.isArray(capabilities)||capabilities.length>200||!Array.isArray(events)||events.length>5000)throw Error('invalid_input');
+  const catalog=new Map();
+  for(const c of capabilities){
+   if(!c||!id(c.id)||c.id.length>60||catalog.has(c.id)||!states.has(c.status)||c.status==='operativa'||!rooms.has(c.room))throw Error('invalid_capability');
+   catalog.set(c.id,{id:c.id,room:c.room,status:c.status});
+  }
+  const seen=new Set(),timeline=[];let last=0;
+  for(const e of events){
+   if(!e||!id(e.id)||seen.has(e.id)||!Number.isSafeInteger(e.seq)||e.seq<=last||!catalog.has(e.capabilityId)||!states.has(e.status)||!labels.has(e.knowledgeLabel)||!id(e.source)||e.owner!==owner||
+     (e.source==='heartbeat'&&(!Number.isSafeInteger(e.observedAt)||e.observedAt<0))||
+     (e.status==='operativa'&&!id(e.evidenceId)))throw Error('invalid_event');
+   const entry={id:e.id,seq:e.seq,capabilityId:e.capabilityId,status:e.status,knowledgeLabel:e.knowledgeLabel,source:e.source,owner};
+   if(e.source==='heartbeat')entry.observedAt=e.observedAt;
+   if(e.status==='operativa')entry.evidenceId=e.evidenceId;
+   seen.add(entry.id);last=entry.seq;timeline.push(freeze(entry));
+  }
+  const createdAt=clock();
+  for(const e of timeline){
+   if(e.source==='heartbeat'&&e.observedAt>createdAt)throw Error('invalid_event');
+   if(e.status==='operativa'&&(e.source==='heartbeat'||verifyEvidence(e)!==true))throw Error('unverified_operational_claim');
+  }
+  const core=Object.freeze({revision:last});
+  cores.set(core,{owner,catalog:[...catalog.values()].map(freeze),timeline,clock,maxHeartbeatAgeMs});
+  return core;
+ }});
 }
+
+const defaultHost=createLiaCoreHost();
+export function createLiaCore(input){return defaultHost.createCore(input);}
+
 export function projectErasCognitiveWorld(core,{owner}={}){
- if(!core||!Array.isArray(core.capabilities)||!id(owner))throw Error('invalid_projection');
- return {schemaVersion:1,revision:core.revision,rooms:[...new Set(core.capabilities.map(c=>c.room))].sort(),markers:core.capabilities.map(c=>({id:c.id,room:c.room,status:c.status})),events:core.events.filter(e=>e.owner===owner).map(e=>({id:e.id,seq:e.seq,capabilityId:e.capabilityId,status:e.status,knowledgeLabel:e.knowledgeLabel}))};
+ const data=cores.get(core);
+ if(!data||!id(owner)||owner!==data.owner)throw Error('invalid_projection');
+ const now=data.clock();
+ const effective=e=>e.source==='heartbeat'&&(e.observedAt>now||now-e.observedAt>data.maxHeartbeatAgeMs)?'desconocida':e.status;
+ const statuses=new Map(data.catalog.map(c=>[c.id,c.status]));
+ for(const e of data.timeline)statuses.set(e.capabilityId,effective(e));
+ return freeze({schemaVersion:1,revision:core.revision,rooms:[...new Set(data.catalog.map(c=>c.room))].sort(),markers:data.catalog.map(c=>({id:c.id,room:c.room,status:statuses.get(c.id)})),events:data.timeline.map(e=>({id:e.id,seq:e.seq,capabilityId:e.capabilityId,status:effective(e),knowledgeLabel:e.knowledgeLabel}))});
 }
-export function requestCapability(core,{capabilityId,owner,approved=false}={}){
- if(!id(owner)||!id(capabilityId))throw Error('invalid_request');const c=core?.capabilities?.find(c=>c.id===capabilityId);if(!c||c.status!=='operativa'||approved!==true)return {allowed:false,executed:false,reason:'not_authorized_or_unavailable'};return {allowed:true,executed:false,reason:'executor_not_connected'};
+export function requestCapability(core,{capabilityId,owner}={}){
+ if(!cores.has(core)||!id(owner)||owner!==cores.get(core).owner||!id(capabilityId))throw Error('invalid_request');
+ return freeze({allowed:false,executed:false,reason:'not_authorized_or_unavailable'});
 }
