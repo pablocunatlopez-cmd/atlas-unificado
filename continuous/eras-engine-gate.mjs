@@ -1,6 +1,6 @@
 const roles={performance:['knuth','galileo'],geometry:['davinci','noether'],materials:['davinci','vera'],stability:['hopper','hamilton']};
 const gates=['render','navigation','historicalLabels','rollback'];
-const valid=r=>r&&['revision','scene','route','environment','run'].every(k=>typeof r[k]==='string'&&r[k].length>0)&&Array.isArray(r.framesMs)&&r.framesMs.length>=120&&r.framesMs.length<=10000&&r.framesMs.every(n=>Number.isFinite(n)&&n>0);
+const valid=r=>r&&['revision','scene','route','environment','run'].every(k=>typeof r[k]==='string'&&r[k].length>0)&&Array.isArray(r.framesMs)&&r.framesMs.length>=120&&r.framesMs.length<=10000&&Array.from(r.framesMs).every(n=>Number.isFinite(n)&&n>0);
 const p95=a=>[...a].sort((a,b)=>a-b)[Math.ceil(a.length*.95)-1];
 // Evaluation only; no mutation, deployment or assertion of real-world performance.
 export function evaluateEngineTrial(area,base,candidate,checks){
