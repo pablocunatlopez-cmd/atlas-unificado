@@ -17,6 +17,19 @@ test('agent references reach the transport without sending the private question 
  assert.ok(result.at(-1).content.length<=6000);assert.equal((result.at(-1).content.match(/"executionVerified":false/g)||[]).length,3);
 });
 
+test('Qwen Agent references are prioritized for its spaced and joined names',async()=>{
+ const getMirror=mirror(),enrich=createAgentContext({getMirror:async options=>{
+  const result=await getMirror(options),index=result.items.findIndex(item=>item.id==='qwen-agent');
+  result.items.push(...result.items.splice(index,1));return result;
+ },getDocuments:async()=>null});
+ for(const name of ['Qwen Agent','QwenAgent','Qwen-Agent']){
+  const result=await enrich([{role:'user',content:`Investiga ${name} sin compartir mi mensaje privado.`}]);
+  assert.match(result.at(-1).content,/QwenLM\/Qwen-Agent/);
+  assert.ok(result.at(-1).content.indexOf('QwenLM/Qwen-Agent')<result.at(-1).content.indexOf('Aider-AI/aider'));
+  assert.match(result.at(-1).content,/"executionVerified":false/);
+ }
+});
+
 test('technical source text reaches chat even without repository metadata, with provenance and no private outbound query',async()=>{
  const calls=[],getDocuments=createTechnicalReading({now,fetch:async(url,options)=>{calls.push({url,options});return new Response('<main><h1>Box3</h1><p>Represents an axis-aligned bounding box (AABB) in 3D space. Lower and upper boundaries are vectors. A point is contained when every coordinate lies inside the bounds. Intersections require testing all three axes.</p></main>',{headers:{'Content-Type':'text/html'}});}});
  const messages=[{role:'user',content:'Explica Box3 y AABB para mis colisiones 3D. private-user-message'}],before=structuredClone(messages);

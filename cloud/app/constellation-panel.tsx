@@ -42,7 +42,7 @@ export default function ConstellationPanel(_props:{ready?:boolean}){
  const selection=!online||!agents?'Esperando telemetría del coordinador':agents.selectionByTask?taskTypes>0?`Selección por tarea · ${taskTypes} ${taskTypes===1?'familia medida':'familias medidas'}`:'Selección por tarea; aún sin ensayos por familia':'Selección con historial global';
  return <section className={styles.panel}>
   <div className={styles.eyebrow}>Cielo · Constelación · colaboradores</div><h2>Construir, contrastar y conservar lo que funciona.</h2>
-  <p><a href="#atlas-public-mirror-title">Explorar las seis referencias públicas →</a></p>
+  <p><a href="#atlas-public-mirror-title">Explorar las referencias públicas →</a></p>
   <p><a href="#atlas-technical-reading-title">Consultar documentación técnica →</a></p>
   <p>La constelación reúne constructores locales y referencias de la biblioteca GitHub, incluidos los repositorios que incorpora su proceso de descubrimiento. Consultar una referencia no instala su código ni conecta su modelo.</p>
   <p><span className={styles.statusDot+' '+(online?styles.online:'')}/>{readFailed?'No se ha podido actualizar el estado del PC':!online?'Esperando al PC':state.capabilities?.gpuMode==='training'?'La GPU está probando una candidata de Qwen':state.capabilities?.gpuMode==='video'?'La GPU está generando vídeo':'Qwen local conectado'}</p>
@@ -71,8 +71,8 @@ export default function ConstellationPanel(_props:{ready?:boolean}){
    </>}
   </section>
   <section className={styles.researchSection} aria-labelledby="atlas-public-mirror-title">
-   <div className={styles.researchHeader}><div><div className={styles.eyebrow}>Consulta pública desde Sites</div><h3 id="atlas-public-mirror-title">Un espejo que ya puedes consultar</h3></div><span className={styles.researchState}>{mirrorFailed?'No se pudo actualizar':!mirror?'Consultando GitHub…':mirror.status==='ready'?'Seis referencias contrastadas':mirror.status==='partial'?'Consulta parcial':'GitHub no disponible ahora'}</span></div>
-   <p>Esta consulta funciona sin reiniciar el PC. Revisa seis repositorios oficiales sin claves, sin instalar software y sin enviar tu conversación a GitHub. La biblioteca local sigue su propio proceso de descubrimiento.</p>
+   <div className={styles.researchHeader}><div><div className={styles.eyebrow}>Consulta pública desde Sites</div><h3 id="atlas-public-mirror-title">Un espejo que ya puedes consultar</h3></div><span className={styles.researchState}>{mirrorFailed?'No se pudo actualizar':!mirror?'Consultando GitHub…':mirror.status==='ready'?'Referencias consultadas':mirror.status==='partial'?'Consulta parcial':'GitHub no disponible ahora'}</span></div>
+   <p>Esta consulta funciona sin reiniciar el PC. Revisa repositorios oficiales sin claves, sin instalar software y sin enviar tu conversación a GitHub. La biblioteca local sigue su propio proceso de descubrimiento.</p>
    {mirror&&<><p className={styles.small}>Último intento de consulta: <time dateTime={mirror.observedAt||undefined}>{dateLabel(mirror.observedAt)}</time> (Madrid). Las fichas se reutilizan durante al menos treinta minutos; no son una clasificación de los mejores agentes.</p>
     <ol className={styles.researchList}>{mirror.items.map(item=><li key={item.id}><article><h4><a href={item.url} target="_blank" rel="noopener noreferrer">{item.repository} ↗</a></h4><p>{item.guidance}</p><p className={styles.small}>{item.license?`Licencia comunicada por GitHub: ${item.license.spdxId}. Revisa las condiciones de cada componente.`:'Licencia sin comprobar en esta consulta.'}</p><p className={styles.small}>Actividad comunicada: <time dateTime={item.updatedAt||undefined}>{dateLabel(item.updatedAt)}</time>.</p></article></li>)}</ol>
     {!!mirror.errors.length&&<p className={styles.small}>{mirror.errors.length} {mirror.errors.length===1?'referencia pendiente':'referencias pendientes'}. Los fallos y límites del proveedor conservan una espera antes de reintentar.</p>}
