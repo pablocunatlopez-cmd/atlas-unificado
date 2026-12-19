@@ -27,3 +27,23 @@ test('rechaza proyecciones y nodos malformados',()=>{
   {...p,events:[{id:'a',seq:1,capabilityId:'memoria',status:'experimental',knowledgeLabel:'HECHO'}]},
  ])assert.throws(()=>cognitiveWorldToErasScene(bad));
 });
+
+test('conserva la ficha de capacidad solo como inventario de ERAS',()=>{
+ const p=structuredClone(projection());
+ p.markers[0].functionName='Conservar memoria';
+ p.markers[0].toolId='memory_store';
+ p.markers[0].permissions=['memory_read'];
+ p.markers[0].evidenceIds=['prueba1'];
+ p.markers[0].lastCheckedAt=1000;
+ p.markers[0].limitations=['Solo datos autorizados'];
+ const result=cognitiveWorldToErasScene(p);
+ assert.deepEqual(result.inventory[0],{
+  id:'memoria',room:'biblioteca',status:'experimental',
+  functionName:'Conservar memoria',toolId:'memory_store',
+  permissions:['memory_read'],evidenceIds:['prueba1'],
+  lastCheckedAt:1000,limitations:['Solo datos autorizados']
+ });
+ assert.ok(!('functionName' in result.snapshot.nodes[0]));
+ assert.throws(()=>cognitiveWorldToErasScene({...p,markers:p.markers.map((m,i)=>i===0?{...m,permissions:['bad tool']}:m)}),/invalid_marker/);
+ assert.throws(()=>cognitiveWorldToErasScene({...p,markers:p.markers.map((m,i)=>i===0?{...m,lastCheckedAt:-1}:m)}),/invalid_marker/);
+});

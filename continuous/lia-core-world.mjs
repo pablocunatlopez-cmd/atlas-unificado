@@ -2,6 +2,11 @@ const states=new Set(['operativa','experimental','simulada','no_implementada','d
 const labels=new Set(['HECHO','INFERENCIA','HIPOTESIS','METAFORA','REFUTADO','DESCONOCIDO']);
 const rooms=new Set(['biblioteca','taller','tribunal']);
 const id=x=>typeof x==='string'&&/^[a-z][a-z0-9_-]{0,63}$/.test(x);
+const text=x=>typeof x==='string'&&x.trim()?x.trim().slice(0,240):null;
+const list=(values,max,transform=value=>value)=>Array.isArray(values)&&values.length<=max&&values.every(value=>transform(value)!==null)?Object.freeze(values.map(transform)):null;
+const permissions=x=>list(x,20,value=>id(value)?value:null);
+const evidenceIds=x=>list(x,20,value=>id(value)?value:null);
+const limitations=x=>list(x,20,text);
 const cores=new WeakMap();
 const freeze=x=>{
  if(x&&typeof x==='object'){for(const value of Object.values(x))freeze(value);Object.freeze(x);}
@@ -17,7 +22,19 @@ export function createLiaCoreHost({verifyEvidence=()=>false,now=Date.now,maxHear
   const catalog=new Map();
   for(const c of capabilities){
    if(!c||!id(c.id)||c.id.length>60||catalog.has(c.id)||!states.has(c.status)||c.status==='operativa'||!rooms.has(c.room))throw Error('invalid_capability');
-   catalog.set(c.id,{id:c.id,room:c.room,status:c.status});
+   const functionName=text(c.functionName);const toolId=c.toolId===undefined?null:id(c.toolId)?c.toolId:null;
+   const permissionIds=c.permissions===undefined?Object.freeze([]):permissions(c.permissions);
+   const evidence=c.evidenceIds===undefined?Object.freeze([]):evidenceIds(c.evidenceIds);
+   const limited=c.limitations===undefined?Object.freeze([]):limitations(c.limitations);
+   if(toolId===null&&c.toolId!==undefined||permissionIds===null||evidence===null||limited===null||c.functionName!==undefined&&functionName===null||limited.some(value=>value.length===0))throw Error('invalid_capability');
+   const entry={id:c.id,room:c.room,status:c.status};
+   if(functionName!==null)entry.functionName=functionName;
+   if(toolId!==null)entry.toolId=toolId;
+   if(permissionIds.length)entry.permissions=permissionIds;
+   if(evidence.length)entry.evidenceIds=evidence;
+   if(c.lastCheckedAt!==undefined){if(!Number.isSafeInteger(c.lastCheckedAt)||c.lastCheckedAt<0)throw Error('invalid_capability');entry.lastCheckedAt=c.lastCheckedAt;}
+   if(limited.length)entry.limitations=limited;
+   catalog.set(c.id,entry);
   }
   const seen=new Set(),timeline=[];let last=0;
   for(const e of events){
@@ -50,7 +67,12 @@ export function projectErasCognitiveWorld(core,{owner}={}){
  const effective=e=>e.source==='heartbeat'&&(e.observedAt>now||now-e.observedAt>data.maxHeartbeatAgeMs)?'desconocida':e.status;
  const statuses=new Map(data.catalog.map(c=>[c.id,c.status]));
  for(const e of data.timeline)statuses.set(e.capabilityId,effective(e));
- return freeze({schemaVersion:1,revision:core.revision,rooms:[...new Set(data.catalog.map(c=>c.room))].sort(),markers:data.catalog.map(c=>({id:c.id,room:c.room,status:statuses.get(c.id)})),events:data.timeline.map(e=>({id:e.id,seq:e.seq,capabilityId:e.capabilityId,status:effective(e),knowledgeLabel:e.knowledgeLabel}))});
+ const markers=data.catalog.map(c=>{
+  const marker={id:c.id,room:c.room,status:statuses.get(c.id)};
+  for(const key of ['functionName','toolId','permissions','evidenceIds','lastCheckedAt','limitations'])if(c[key]!==undefined)marker[key]=c[key];
+  return marker;
+ });
+ return freeze({schemaVersion:1,revision:core.revision,rooms:[...new Set(data.catalog.map(c=>c.room))].sort(),markers,events:data.timeline.map(e=>({id:e.id,seq:e.seq,capabilityId:e.capabilityId,status:effective(e),knowledgeLabel:e.knowledgeLabel}))});
 }
 export function requestCapability(core,{capabilityId,owner}={}){
  if(!cores.has(core)||!id(owner)||owner!==cores.get(core).owner||!id(capabilityId))throw Error('invalid_request');
