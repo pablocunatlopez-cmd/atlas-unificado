@@ -1,0 +1,9 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {createLiaCore,projectErasCognitiveWorld,requestCapability} from './lia-core-world.mjs';
+const capabilities=[{id:'memoria',room:'biblioteca',status:'experimental'},{id:'motor',room:'taller',status:'simulada'}];const event={id:'evento1',seq:1,capabilityId:'memoria',status:'experimental',knowledgeLabel:'DESCONOCIDO',source:'heartbeat',owner:'usuario1'};
+test('estado y proyeccion deterministas',()=>{const c=createLiaCore({capabilities,events:[event]});assert.deepEqual(projectErasCognitiveWorld(c,{owner:'usuario1'}).markers[0],{id:'memoria',room:'biblioteca',status:'experimental'});assert.equal(c.revision,1);});
+test('telemetria no certifica capacidad',()=>assert.throws(()=>createLiaCore({capabilities,events:[{...event,status:'operativa'}]})));
+test('test registrado no ejecuta por si solo',()=>{const c=createLiaCore({capabilities,events:[{...event,status:'operativa',source:'verified_test'}]});assert.equal(requestCapability(c,{capabilityId:'memoria',owner:'usuario1',approved:true}).executed,false);});
+test('sin permiso no autoriza',()=>assert.equal(requestCapability(createLiaCore({capabilities}),{capabilityId:'motor',owner:'usuario1'}).allowed,false));
+test('duplicados y secuencia obsoleta se rechazan',()=>{assert.throws(()=>createLiaCore({capabilities,events:[event,{...event,id:'evento2',seq:1}]}));assert.throws(()=>createLiaCore({capabilities:[...capabilities,capabilities[0]]}));});
+test('eventos privados filtrados por usuario',()=>assert.equal(projectErasCognitiveWorld(createLiaCore({capabilities,events:[event]}),{owner:'usuario2'}).events.length,0));
+test('proyeccion omite fuente y propietario',()=>{const p=projectErasCognitiveWorld(createLiaCore({capabilities,events:[event]}),{owner:'usuario1'});assert.ok(!JSON.stringify(p).includes('owner'));assert.ok(!JSON.stringify(p).includes('source'));});
