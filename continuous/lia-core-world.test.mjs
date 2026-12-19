@@ -20,11 +20,13 @@ test('solo un verificador servidor vinculado acepta evidencia operativa',()=>{
  assert.deepEqual(requestCapability(core,{owner:'usuario1',capabilityId:'memoria',approved:true}),{allowed:false,executed:false,reason:'not_authorized_or_unavailable'});
  assert.throws(()=>host.createCore(input([{...claim,seq:8}])),/unverified/);
  assert.throws(()=>host.createCore(input([{...claim,source:'heartbeat'}])),/unverified/);
+ assert.throws(()=>createLiaCoreHost({now:()=>1000,verifyEvidence:()=>Promise.resolve(true)}).createCore(input([claim])),/unverified/);
 });
 
 test('ambito de propietario impide fuga de marcadores y eventos',()=>{
  const host=createLiaCoreHost({now:()=>1000});
- const core=host.createCore(input([event]));
+ const core=host.createCore(input([{...event,status:'simulada'}]));
+ assert.equal(project(core).markers[0].status,'simulada');
  assert.throws(()=>projectErasCognitiveWorld(core,{owner:'usuario2'}),/invalid_projection/);
  assert.throws(()=>host.createCore({...input([event]),owner:'usuario2'}),/invalid_event/);
  const other=host.createCore({owner:'usuario2',capabilities});
