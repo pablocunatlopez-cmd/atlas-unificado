@@ -106,3 +106,17 @@ test('registra ficha verificable de capacidades sin declarar operativas',()=>{
  catalog[0].functionName='Modificado fuera';
  assert.equal(project(core).markers[0].functionName,'Conservar observaciones autorizadas');
 });
+
+test('rechaza huecos y entradas indefinidas en los metadatos de capacidades',()=>{
+ const host=createLiaCoreHost({now:()=>1000});
+ const capability=capabilities[0];
+ for(const key of ['permissions','evidenceIds','limitations']){
+  for(const value of [Array(1),['valid',,'valid'],[undefined],[null]]){
+   assert.throws(()=>host.createCore({owner:'usuario1',capabilities:[{...capability,[key]:value}]}),/invalid_capability/,key);
+  }
+  const sparse=['valid','valid'];delete sparse[0];
+  assert.throws(()=>host.createCore({owner:'usuario1',capabilities:[{...capability,[key]:sparse}]}),/invalid_capability/,key);
+  const projected=project(host.createCore({owner:'usuario1',capabilities:[{...capability,[key]:['valid']}]}));
+  assert.deepEqual(projected.markers[0][key],['valid']);
+ }
+});

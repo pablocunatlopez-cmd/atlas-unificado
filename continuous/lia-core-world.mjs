@@ -3,7 +3,17 @@ const labels=new Set(['HECHO','INFERENCIA','HIPOTESIS','METAFORA','REFUTADO','DE
 const rooms=new Set(['biblioteca','taller','tribunal']);
 const id=x=>typeof x==='string'&&/^[a-z][a-z0-9_-]{0,63}$/.test(x);
 const text=x=>typeof x==='string'&&x.trim()?x.trim().slice(0,240):null;
-const list=(values,max,transform=value=>value)=>Array.isArray(values)&&values.length<=max&&values.every(value=>transform(value)!==null)?Object.freeze(values.map(transform)):null;
+const list=(values,max,transform=value=>value)=>{
+ if(!Array.isArray(values)||values.length>max)return null;
+ const result=[];
+ for(let index=0;index<values.length;index++){
+  if(!Object.hasOwn(values,index))return null;
+  const value=transform(values[index]);
+  if(value===null)return null;
+  result.push(value);
+ }
+ return Object.freeze(result);
+};
 const permissions=x=>list(x,20,value=>id(value)?value:null);
 const evidenceIds=x=>list(x,20,value=>id(value)?value:null);
 const limitations=x=>list(x,20,text);
