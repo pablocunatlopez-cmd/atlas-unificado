@@ -30,3 +30,36 @@ Cada heartbeat requiere `observedAt` en milisegundos desde epoch; si está en el
 
 ## Relación con ERAS PR #20
 No fusionar ni desplegar sobre pruebas fallidas. El banco de trabajo mutable del PR #20 debe integrarse después de estabilizar CI y adaptar el proyector a `snapshot.nodes`. No se sustituye la casa existente.
+
+## Incremento: contrato de inventario y trazabilidad visual (22-12-2026)
+
+Sobre `main` 7007dad, se reproducen y corrigen cuatro regresiones del
+registro ampliado de capacidades: listas con huecos aceptadas por el núcleo,
+listas y salas con huecos aceptadas por ERAS, congelación accidental de listas
+del llamante y estados de marcadores que no coinciden con el último evento.
+Las listas del inventario son copias densas e inmutables. La ficha conserva
+`id` canónico de capacidad y añade `nodeId` para resolver un clic del renderer
+sin inferir identidades por posición o texto. La geometría continúa en
+`snapshot.nodes`, separada del inventario, sin contenido privado.
+
+Sin un evento, el adaptador no admite un marcador `operativa`. Cuando
+existen eventos, exige que el estado visual coincida con el último del
+marcador, también tras caducar una señal. Es una comprobación de coherencia,
+no un segundo verificador de evidencia ni una prueba de autenticidad: el host
+autorizado sigue siendo la única fuente de autoridad. No se conectan ejecutores.
+
+### Siguiente entrega propuesta (no implementada aún)
+
+1. Adaptador de servidor autenticado: construir la proyección desde el
+   propietario de sesión y revisiones persistidas, nunca desde un owner
+   declarado por el navegador. Probar restauración y separación de usuarios.
+2. En la casa existente, enlazar el resultado del raycast por `nodeId` al
+   inventario y mostrar estado, función y limitaciones sin conceder permisos.
+   Mantener chat sin 3D y comprobar navegación táctil, escritorio y caducidad.
+3. Verificar despliegue privado y puente real con Qwen, usando una conversación
+   de prueba y una instancia aislada; no compartir claves ni copiar memorias.
+   Si el alojamiento de Sites no está disponible, preparar primero la instancia
+   local y documentar las dependencias del proveedor de identidad y D1.
+4. Promover mejoras de IA, vídeo, música y rendimiento solo con comparaciones
+   repetibles, recursos reales y revisión; no simular un entrenamiento ni
+   presentar la geometría declarativa como render GPU verificado.
