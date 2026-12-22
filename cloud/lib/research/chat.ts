@@ -2,8 +2,11 @@ import {chunkKnowledge,retrieve,tokens,calculate,deduce,type RetrievalProfile} f
 import type {AtlasReply} from '../atlas-types.ts';
 import {searchInternet,readPublicPage,type WebSearch} from './web.ts';
 export function wantsInternet(text:string,enabled:boolean){
+ // The user's explicit network toggle is authoritative. A date, URL or the
+ // word "internet" in a private message must not silently enable an external query.
+ if(enabled!==true)return false;
  try{if(calculate(text)||deduce(text))return false;}catch{return false;}
- return enabled||/https:\/\/|\b(?:internet|web|busca|buscar|investiga|investigar|actualidad|actualizado|hoy|reciente|noticias)\b/i.test(text);
+ return true;
 }
 export async function internetForQuestion(text:string):Promise<WebSearch>{
  const url=text.match(/https:\/\/[^\s<>]+/)?.[0];

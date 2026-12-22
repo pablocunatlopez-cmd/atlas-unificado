@@ -72,7 +72,9 @@ test('an agenda follows its own contrast question, then returns to the next disc
  const manual=await buildResearchRun({...args(),control:first.control,taskMode:'manual'});assert.deepEqual(manual.control.pendingFollowUp,first.control.pendingFollowUp);assert.equal(manual.control.topicIndex,0);
 });
 test('chat respects local arithmetic and uses actual web attempts and sources',()=>{
- assert.equal(wantsInternet('calcula 7*8',true),false);assert.equal(wantsInternet('Hola',false),false);assert.equal(wantsInternet('Busca información sobre WebGL',false),true);
+ assert.equal(wantsInternet('calcula 7*8',true),false);assert.equal(wantsInternet('Hola',false),false);assert.equal(wantsInternet('Busca información sobre WebGL',false),false);
+ for(const prompt of ['Hoy he hablado de algo privado','Internet no debe estar activo','https://example.com/registro'])assert.equal(wantsInternet(prompt,false),false);
+ assert.equal(wantsInternet('Busca información sobre WebGL',true),true);
  const reply=makeReply('WebGL rendering',initialState(),[]);const result=addInternetReply(reply,{query:'WebGL rendering',results:[source],attempts:[{provider:'MDN',ok:true,detail:'leído'}],fetchedAt:'2026-10-20T10:00:00Z'},'focused');assert.equal(result.searched,true);assert.equal(result.sources[0].url,source.url);assert.match(result.answer,/browser graphics context/);assert.equal(result.confidence,'Limitada');
 });
 test('atomic SQL rejects stale writers, concurrent runs and duplicated retry IDs',()=>{

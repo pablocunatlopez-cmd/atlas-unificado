@@ -9,8 +9,7 @@ export function validateOllamaOrigin(origin='http://127.0.0.1:11434'){
    throw Error('Ollama endpoint must be a local HTTP origin');
  return url.origin;
 }
-export async function runOllamaPrompt({model,prompt,origin='http://127.0.0.1:11434',
- request=fetch,signal,timeoutMs=120000,options={}}={}){
+export function validateOllamaRequestOptions({model,prompt,origin='http://127.0.0.1:11434',timeoutMs=120000,options={}}={}){
  const base=validateOllamaOrigin(origin);
  if(typeof model!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,127}$/.test(model))
    throw Error('Invalid local model name');
@@ -21,6 +20,11 @@ export async function runOllamaPrompt({model,prompt,origin='http://127.0.0.1:114
  for(const [key,value] of Object.entries(options)){
    if(!allowed.has(key)||typeof value!=='number'||!Number.isFinite(value))throw Error('Unsafe inference option');
  }
+ return base;
+}
+export async function runOllamaPrompt({model,prompt,origin='http://127.0.0.1:11434',
+ request=fetch,signal,timeoutMs=120000,options={}}={}){
+ const base=validateOllamaRequestOptions({model,prompt,origin,timeoutMs,options});
  const abort=AbortSignal.any([AbortSignal.timeout(timeoutMs),...(signal?[signal]:[])]);
  const started=performance.now();
  const response=await request(base+'/api/generate',{
