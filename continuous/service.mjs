@@ -60,6 +60,7 @@ import {openAssessmentLedger,DEFAULT_ASSESSMENT_PATH} from './library-assessment
 import {streamRepositoryCsv} from './repository-export.mjs';
 import {ATLAS_SPECIALISTS} from './atlas-specialists.mjs';
 import {createSpecialistTelemetry,specialistStatusAuthorized} from './specialists-status.mjs';
+import {liaCharacterForest,proposeLiaCharacterSpiral,exportLiaCharacterSpiral} from './lia-character-evolution.mjs';
 const publicDocs=createPublicMcp();
 const specialistTelemetry=createSpecialistTelemetry({catalog:ATLAS_SPECIALISTS});
 const atlasEvidence=createAtlasEvidence({publicDocs,web:webEvidence,guided:createGuidedEvidence({read:webEvidence})});
@@ -446,6 +447,20 @@ server=http.createServer(async(req,res)=>{
  }
  if(req.method==='GET'&&url.pathname==='/'){res.setHeader('Content-Type','text/html; charset=utf-8');return res.end((await fs.readFile(path.join(root,'index.html'),'utf8')).replace('__TOKEN__',token).replace('</head>','<link rel="stylesheet" href="/atlas-theme.css"></head>'));}
  if(req.method==='GET'&&url.pathname==='/status'){res.setHeader('Content-Type','application/json');return res.end(JSON.stringify({...status(),media:{busy:mediaBusy,progress:mediaProgress}}));}
+ if(req.method==='GET'&&url.pathname==='/lia/character-forest'){
+  res.setHeader('Content-Type','application/json');return res.end(JSON.stringify({schemaVersion:1,characters:liaCharacterForest(),execution:'not-started',autoPromote:false}));
+ }
+ if(req.method==='POST'&&url.pathname==='/lia/spiral/plan'){
+  res.setHeader('Content-Type','application/json');
+  if(req.headers['x-atlas-token']!==token||req.headers.origin!==`http://${expected}`){res.writeHead(403);return res.end(JSON.stringify({error:'Origen no autorizado'}));}
+  if(!(req.headers['content-type']||'').toLowerCase().startsWith('application/json')){res.writeHead(415);return res.end(JSON.stringify({error:'JSON requerido'}));}
+  try{
+   let size=0;const chunks=[];for await(const chunk of req){size+=chunk.length;if(size>4096)throw Error('limit');chunks.push(chunk);}
+   const input=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+   const proposal=proposeLiaCharacterSpiral({characterId:input.characterId,branchId:input.branchId,id:'esp-'+randomBytes(12).toString('hex'),time:Date.now()});
+   return res.end(JSON.stringify(exportLiaCharacterSpiral(proposal)));
+  }catch{res.writeHead(400);return res.end(JSON.stringify({error:'Propuesta de espiral inválida'}));}
+ }
  if(req.method==='GET'&&url.pathname==='/runtime/status'){
   res.setHeader('Content-Type','application/json');
   try{return res.end(JSON.stringify(await currentRuntimeInventory()));}

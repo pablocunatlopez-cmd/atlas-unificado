@@ -23,3 +23,31 @@ test('duplicate IDs fail before any inference',async()=>{
  ]}));
  assert.equal(calls,0);
 });
+
+test('a failed inference is retained and cannot discard later benchmark cases',async()=>{
+ const runs=await evaluateOllamaCases({model:'qwen',request:async(url,init)=>{
+  if(JSON.parse(init.body).prompt==='fails')return Response.json({error:'private text'}, {status:503});
+  return Response.json({response:'ok',done:true});
+ },cases:[{id:'early',prompt:'fails',expected:'yes'},{id:'later',prompt:'works',expected:'ok'}]});
+ assert.equal(runs.length,2);
+ assert.equal(runs[0].passed,false);
+ assert.equal(runs[0].status,'inference-error');
+ assert.equal(runs[1].passed,true);
+ assert.equal(runs[1].status,'evaluated');
+ assert.ok(Number.isFinite(runs[0].durationMs));
+ assert.ok(!JSON.stringify(runs).includes('private text'));
+});
+test('explicit cancellation stops the benchmark rather than being scored as inference failure',async()=>{
+ const controller=new AbortController();let calls=0;
+ await assert.rejects(evaluateOllamaCases({model:'qwen',signal:controller.signal,request:async()=>{
+  calls++;controller.abort(Error('user cancellation'));throw Error('request stopped');
+ },cases:[{id:'a',prompt:'test',expected:'ok'},{id:'b',prompt:'test',expected:'ok'}]}),/user cancellation/);
+ assert.equal(calls,1);
+});
+test('invalid model, origin or options fail preflight instead of becoming poor benchmark results',async()=>{
+ let calls=0;const request=async()=>{calls++;return Response.json({response:'ok',done:true});};
+ const basic={model:'qwen',request,cases:[{id:'a',prompt:'test',expected:'ok'}]};
+ for(const extra of [{origin:'https://example.com'},{model:''},{options:{unsafe:true}}])
+   await assert.rejects(evaluateOllamaCases({...basic,...extra}));
+ assert.equal(calls,0);
+});
