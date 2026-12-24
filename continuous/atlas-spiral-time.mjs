@@ -8,12 +8,15 @@ export const SPIRAL_VERTICES=Object.freeze({
  god:'Dios · Suceso: lo inesperado que obliga a revisar el sistema; no una deidad ni un agente ejecutable'
 });
 const finite=value=>typeof value==='number'&&Number.isFinite(value);
+// IDs are exact keys. Trimming a reference can silently select a different parent.
+const validEventId=value=>typeof value==='string'&&value.length<=100&&value.trim().length>0;
 const normalize=value=>typeof value==='string'?value.trim().slice(0,2000):'';
 /** Records an append-only observation; caller owns persistence and permissions. */
 export function spiralEvent({id,time,mental='',physical='',unknown='',evidence=[],prediction='',outcome='',revisionOf=null}={}){
- if(typeof id!=='string'||!id.trim()||id.length>100||!finite(time)||time<0)throw new TypeError('Event requires id and finite nonnegative time');
+ if(!validEventId(id)||!finite(time)||time<0)throw new TypeError('Event requires id and finite nonnegative time');
+ if(revisionOf!==null&&!validEventId(revisionOf))throw new TypeError('Invalid revision reference');
  if(!Array.isArray(evidence)||evidence.length>12||evidence.some(item=>typeof item!=='string'||item.length>2000))throw new TypeError('Invalid evidence');
- return Object.freeze({id,time,vertices:Object.freeze({mental:normalize(mental),physical:normalize(physical),god:normalize(unknown)}),prediction:normalize(prediction),outcome:normalize(outcome),evidence:Object.freeze(evidence.map(normalize)),revisionOf:revisionOf===null?null:normalize(revisionOf),status:'user-supplied-unverified'});
+ return Object.freeze({id,time,vertices:Object.freeze({mental:normalize(mental),physical:normalize(physical),god:normalize(unknown)}),prediction:normalize(prediction),outcome:normalize(outcome),evidence:Object.freeze(evidence.map(normalize)),revisionOf,status:'user-supplied-unverified'});
 }
 /**
  * Discrete tangent is a local finite difference between consecutive events.
@@ -31,7 +34,7 @@ export function spiralTimeline(events,{limit=100}={}){
  const ids=new Set(),tangents=[];
  for(let i=0;i<events.length;i++){
   const event=events[i];
-  if(!event||typeof event.id!=='string'||ids.has(event.id))throw new TypeError('Invalid or duplicate event');
+  if(!event||!validEventId(event.id)||ids.has(event.id))throw new TypeError('Invalid or duplicate event');
   if(event.revisionOf!==null&&event.revisionOf!==undefined&&!ids.has(event.revisionOf))throw new TypeError('Revision references a missing or future event');
   ids.add(event.id);
   if(i>0)tangents.push(spiralTangent(events[i-1],event));
